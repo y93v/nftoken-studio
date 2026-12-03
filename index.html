@@ -11,7 +11,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <div class="lg-stage">
@@ -265,17 +265,20 @@
                 <p class="section-sub">Stored in Cloudflare KV across all your devices</p>
               </div>
               <div class="section-actions">
+                <input id="vault-import-input" type="file" multiple accept=".txt,.json,.cookie,.cookies" hidden />
+                <button id="vault-import-btn" class="lg-ghost-btn pill-sm" type="button">Import Files...</button>
                 <button id="vault-check-all-btn" class="lg-ghost-btn pill-sm" type="button">Check All</button>
+                <button id="vault-prune-btn" class="lg-ghost-btn pill-sm is-danger-ghost" type="button">Remove Dead / Free</button>
                 <button id="vault-add-btn" class="lg-primary-pill pill-sm-cta" type="button">+ New Cookie</button>
               </div>
             </div>
 
-            <div class="lg-tonal-group">
+            <div id="vault-dropzone" class="lg-tonal-group dropzone-group">
               <div class="search-row">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
                 </svg>
-                <input id="vault-search" type="search" placeholder="Search saved cookies..." autocomplete="off" />
+                <input id="vault-search" type="search" placeholder="Search saved cookies or drop .json / .txt files here to bulk upload..." autocomplete="off" />
               </div>
               <div class="lg-hairline"></div>
               <div id="vault-manage-list" class="lg-flat-list"></div>
@@ -413,7 +416,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=6" defer></script>
-  <script src="./app.js?v=6" defer></script>
+  <script src="./backdrop.js?v=7" defer></script>
+  <script src="./app.js?v=7" defer></script>
 </body>
 </html>

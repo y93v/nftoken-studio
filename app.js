@@ -72,8 +72,12 @@
     openPhone: document.getElementById("open-phone"),
     openTv: document.getElementById("open-tv"),
 
+    vaultImportInput: document.getElementById("vault-import-input"),
+    vaultImportBtn: document.getElementById("vault-import-btn"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
+    vaultPruneBtn: document.getElementById("vault-prune-btn"),
     vaultAddBtn: document.getElementById("vault-add-btn"),
+    vaultDropzone: document.getElementById("vault-dropzone"),
     vaultSearch: document.getElementById("vault-search"),
     vaultManageList: document.getElementById("vault-manage-list"),
 
@@ -333,19 +337,43 @@
     }
   }
 
-  function createStatusBadge(status) {
-    if (status !== "alive" && status !== "dead") return null;
+  function formatStatusBadgeLabel(item) {
+    if (item.lastStatus === "dead") return { cls: "badge-rose", text: "Dead" };
+    if (item.lastStatus !== "alive") return null;
+
+    if (item.hasActiveSub === false) {
+      const reason = item.onHold ? "On Hold" : item.plan ? `No Sub · ${item.plan}` : "No Active Sub";
+      return { cls: "badge-amber", text: reason };
+    }
+    const parts = ["Alive"];
+    if (item.plan) parts.push(item.plan);
+    if (item.country) parts.push(item.country);
+    return { cls: "badge-emerald", text: parts.join(" · ") };
+  }
+
+  function createStatusBadge(item) {
+    const info = formatStatusBadgeLabel(item);
+    if (!info) return null;
     const badge = document.createElement("span");
-    badge.className = status === "alive" ? "badge-emerald" : "badge-rose";
-    badge.textContent = status === "alive" ? "Alive" : "Dead";
+    badge.className = info.cls;
+    badge.textContent = info.text;
     return badge;
   }
 
-  function applyLocalCookieStatus(cookieId, status, checkedAt = new Date().toISOString()) {
+  function applyLocalCookieStatus(cookieId, res) {
     const idx = state.vault.findIndex((c) => c.id === cookieId);
-    if (idx !== -1) {
-      state.vault[idx] = { ...state.vault[idx], lastStatus: status, checkedAt };
-    }
+    if (idx === -1) return;
+    const prev = state.vault[idx];
+    const nextStatus = res.status || (res.alive ? "alive" : "dead");
+    state.vault[idx] = {
+      ...prev,
+      lastStatus: nextStatus,
+      checkedAt: res.checkedAt || new Date().toISOString(),
+      plan: res.plan !== undefined ? res.plan : prev.plan,
+      country: res.country !== undefined ? res.country : prev.country,
+      hasActiveSub: res.hasActiveSub !== undefined ? res.hasActiveSub : prev.hasActiveSub,
+      onHold: res.onHold !== undefined ? Boolean(res.onHold) : prev.onHold,
+    };
   }
 
   function setCheckPill(status, text) {
@@ -353,7 +381,14 @@
       els.checkResultPill.hidden = true;
       return;
     }
-    els.checkResultPill.className = status === "alive" ? "badge-emerald" : status === "dead" ? "badge-rose" : "badge-neutral";
+    els.checkResultPill.className =
+      status === "alive"
+        ? "badge-emerald"
+        : status === "warn"
+          ? "badge-amber"
+          : status === "dead"
+            ? "badge-rose"
+            : "badge-neutral";
     els.checkResultPill.textContent = text;
     els.checkResultPill.hidden = false;
   }
@@ -411,7 +446,7 @@
       const tail = document.createElement("div");
       tail.className = "cookie-row-tail";
 
-      const badge = createStatusBadge(item.lastStatus);
+      const badge = createStatusBadge(item);
       if (badge) tail.appendChild(badge);
 
       const check = document.createElement("span");
@@ -483,7 +518,7 @@
       const actions = document.createElement("div");
       actions.className = "manage-actions";
 
-      const badge = createStatusBadge(item.lastStatus);
+      const badge = createStatusBadge(item);
       if (badge) actions.appendChild(badge);
 
       const checkBtn = document.createElement("button");
@@ -495,10 +530,11 @@
         checkBtn.textContent = "Checking…";
         try {
           const res = await probeCookieStatus({ cookieId: item.id });
-          applyLocalCookieStatus(item.id, res.alive ? "alive" : "dead", res.checkedAt);
+          applyLocalCookieStatus(item.id, res);
           renderDashboard();
           renderVaultTab();
-          showToast(res.alive ? `${item.name}: Alive` : `${item.name}: Dead`);
+          const label = formatStatusBadgeLabel(state.vault.find((c) => c.id === item.id) || {})?.text || (res.alive ? "Alive" : "Dead");
+          showToast(`${item.name}: ${label}`);
         } catch (err) {
           showToast(err.message);
         } finally {
@@ -570,18 +606,24 @@
 
     try {
       const res = await probeCookieStatus(payload);
-      const status = res.alive ? "alive" : "dead";
       if (payload.cookieId) {
-        applyLocalCookieStatus(payload.cookieId, status, res.checkedAt);
+        applyLocalCookieStatus(payload.cookieId, res);
         renderDashboard();
         renderVaultTab();
       }
-      if (res.alive) {
-        setCheckPill("alive", "Cookie Alive · Valid Session");
-        showToast("Cookie is alive and working");
-      } else {
+      if (!res.alive) {
         setCheckPill("dead", "Cookie Dead · Expired or Invalid");
         showToast("Cookie is dead or expired");
+      } else if (res.hasActiveSub === false) {
+        const detail = res.onHold ? "On Hold" : res.plan || "No Active Plan";
+        setCheckPill("warn", `No Active Sub · ${detail}`);
+        showToast(`Cookie has no active plan (${detail})`);
+      } else {
+        const parts = ["Cookie Alive"];
+        if (res.plan) parts.push(res.plan);
+        if (res.country) parts.push(res.country);
+        setCheckPill("alive", parts.join(" · "));
+        showToast(parts.join(" · "));
       }
     } catch (err) {
       setCheckPill("dead", err.message);
@@ -592,31 +634,150 @@
     }
   }
 
+  let checkAllAborted = false;
+  let checkAllRunning = false;
+
   async function handleCheckAllVault() {
+    if (checkAllRunning) {
+      checkAllAborted = true;
+      els.vaultCheckAllBtn.textContent = "Stopping…";
+      return;
+    }
     if (state.vault.length === 0) {
       showToast("No saved cookies to check");
       return;
     }
     const prev = els.vaultCheckAllBtn.textContent;
-    els.vaultCheckAllBtn.disabled = true;
-    let aliveCount = 0;
+    checkAllRunning = true;
+    checkAllAborted = false;
+    let aliveActive = 0;
+    let noSub = 0;
+    let dead = 0;
 
     try {
-      for (let i = 0; i < state.vault.length; i += 1) {
-        const item = state.vault[i];
-        els.vaultCheckAllBtn.textContent = `Checking ${i + 1}/${state.vault.length}…`;
+      const snapshot = [...state.vault];
+      for (let i = 0; i < snapshot.length; i += 1) {
+        if (checkAllAborted) break;
+        const item = snapshot[i];
+        els.vaultCheckAllBtn.textContent = `Stop (${i + 1}/${snapshot.length})`;
         const res = await probeCookieStatus({ cookieId: item.id });
-        if (res.alive) aliveCount += 1;
-        applyLocalCookieStatus(item.id, res.alive ? "alive" : "dead", res.checkedAt);
+        if (!res.alive) dead += 1;
+        else if (res.hasActiveSub === false) noSub += 1;
+        else aliveActive += 1;
+        applyLocalCookieStatus(item.id, res);
         renderDashboard();
         renderVaultTab();
       }
-      showToast(`Checked ${state.vault.length}: ${aliveCount} alive`);
+      showToast(`Active: ${aliveActive} · No Sub: ${noSub} · Dead: ${dead}`);
     } catch (err) {
       showToast(err.message);
     } finally {
-      els.vaultCheckAllBtn.disabled = false;
+      checkAllRunning = false;
       els.vaultCheckAllBtn.textContent = prev;
+    }
+  }
+
+  async function importCookieFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.size < 2 * 1024 * 1024);
+    if (files.length === 0) {
+      showToast("No valid cookie files selected");
+      return;
+    }
+
+    const prevText = els.vaultImportBtn.textContent;
+    els.vaultImportBtn.disabled = true;
+    els.vaultImportBtn.textContent = `Importing ${files.length}…`;
+
+    try {
+      const items = await Promise.all(
+        files.map(async (f) => ({
+          name: f.name.replace(/\.[^.]+$/, "") || f.name,
+          rawCookie: await f.text(),
+        }))
+      );
+
+      let added = 0;
+      let dup = 0;
+      let inv = 0;
+      const chunkSize = 50;
+
+      for (let i = 0; i < items.length; i += chunkSize) {
+        const slice = items.slice(i, i + chunkSize);
+        try {
+          const res = await apiRequest("/api/cookies/import", {
+            method: "POST",
+            body: JSON.stringify({ items: slice }),
+          });
+          added += res.addedCount || 0;
+          dup += res.duplicateCount || 0;
+          inv += res.invalidCount || 0;
+          if (Array.isArray(res.cookies)) {
+            state.vault = res.cookies;
+          }
+        } catch (err) {
+          if (err.status !== 404) throw err;
+          for (const entry of slice) {
+            try {
+              await apiRequest("/api/cookies", { method: "POST", body: JSON.stringify(entry) });
+              added += 1;
+            } catch (e2) {
+              if (e2.status === 409) dup += 1;
+              else inv += 1;
+            }
+          }
+          await loadVault();
+        }
+      }
+
+      if (state.vault.length > 0 && !state.vault.some((c) => c.id === state.selectedId)) {
+        state.selectedId = state.vault[0].id;
+      }
+      renderDashboard();
+      renderVaultTab();
+      showToast(`Imported ${added} (${dup} duplicate, ${inv} invalid)`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.vaultImportBtn.disabled = false;
+      els.vaultImportBtn.textContent = prevText;
+      els.vaultImportInput.value = "";
+    }
+  }
+
+  async function handlePruneInactive() {
+    const targets = state.vault.filter((c) => c.lastStatus === "dead" || c.hasActiveSub === false);
+    if (targets.length === 0) {
+      showToast("No checked dead or free cookies to remove");
+      return;
+    }
+    const prev = els.vaultPruneBtn.textContent;
+    els.vaultPruneBtn.disabled = true;
+    els.vaultPruneBtn.textContent = "Removing…";
+
+    try {
+      try {
+        const res = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
+        state.vault = Array.isArray(res.cookies) ? res.cookies : state.vault;
+        showToast(`Removed ${res.removedCount || targets.length} inactive cookie(s)`);
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        for (const t of targets) {
+          await apiRequest(`/api/cookies/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+        }
+        await loadVault();
+        showToast(`Removed ${targets.length} inactive cookie(s)`);
+      }
+      if (!state.vault.some((c) => c.id === state.selectedId)) {
+        state.selectedId = state.vault[0]?.id || null;
+      }
+      state.lastLinks = null;
+      renderDashboard();
+      renderVaultTab();
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.vaultPruneBtn.disabled = false;
+      els.vaultPruneBtn.textContent = prev;
     }
   }
 
@@ -636,7 +797,7 @@
       });
       state.lastLinks = result;
       if (payload.cookieId) {
-        applyLocalCookieStatus(payload.cookieId, "alive");
+        applyLocalCookieStatus(payload.cookieId, { status: "alive" });
       }
       setCheckPill("alive", "Cookie Alive · Token Ready");
       renderDashboard();
@@ -644,7 +805,7 @@
       showToast("NFToken links generated");
     } catch (err) {
       if (payload.cookieId && err.status === 400) {
-        applyLocalCookieStatus(payload.cookieId, "dead");
+        applyLocalCookieStatus(payload.cookieId, { status: "dead", hasActiveSub: false });
         setCheckPill("dead", "Cookie Dead · Expired or Invalid");
         renderDashboard();
         renderVaultTab();
@@ -914,8 +1075,26 @@
     });
 
     els.checkBtn.addEventListener("click", handleCheckActive);
+    els.vaultImportBtn.addEventListener("click", () => els.vaultImportInput.click());
+    els.vaultImportInput.addEventListener("change", (e) => {
+      if (e.target.files?.length) importCookieFiles(e.target.files);
+    });
     els.vaultCheckAllBtn.addEventListener("click", handleCheckAllVault);
+    els.vaultPruneBtn.addEventListener("click", handlePruneInactive);
     els.generateBtn.addEventListener("click", handleGenerate);
+
+    els.vaultDropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.vaultDropzone.classList.add("is-dragover");
+    });
+    els.vaultDropzone.addEventListener("dragleave", () => {
+      els.vaultDropzone.classList.remove("is-dragover");
+    });
+    els.vaultDropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.vaultDropzone.classList.remove("is-dragover");
+      if (e.dataTransfer?.files?.length) importCookieFiles(e.dataTransfer.files);
+    });
 
     els.vaultSearch.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;

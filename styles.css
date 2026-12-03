@@ -870,6 +870,7 @@ textarea:focus-visible {
 }
 
 .badge-emerald,
+.badge-amber,
 .badge-rose,
 .badge-neutral {
   display: inline-flex;
@@ -887,6 +888,11 @@ textarea:focus-visible {
   color: var(--cp-emerald);
 }
 
+.badge-amber {
+  background: rgba(255, 159, 10, 0.14);
+  color: var(--cp-amber);
+}
+
 .badge-rose {
   background: rgba(255, 69, 58, 0.14);
   color: var(--cp-rose);
@@ -895,6 +901,18 @@ textarea:focus-visible {
 .badge-neutral {
   background: var(--cp-surface-fill);
   color: var(--cp-text-secondary);
+}
+
+.is-danger-ghost {
+  color: var(--cp-rose);
+}
+
+.dropzone-group {
+  transition: box-shadow var(--cp-fast) ease;
+}
+
+.dropzone-group.is-dragover {
+  box-shadow: 0 0 0 2px var(--cp-accent);
 }
 
 .link-row {

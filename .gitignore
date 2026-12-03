@@ -1,4 +1,5 @@
-# Sensitive local cookies and generated login links (NEVER commit to public repo)
+# Local PC tools and sensitive cookie/link files (NEVER commit)
+pc tool/
 cookies.txt
 link.txt
 

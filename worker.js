@@ -245,6 +245,17 @@ async function findDuplicateCookie(items, netflixId, excludeId = null) {
   return null;
 }
 
+const ACCOUNT_URL = "https://www.netflix.com/YourAccount";
+
+function decodeJsonEscaped(raw) {
+  if (!raw) return "";
+  try {
+    return JSON.parse(`"${raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\\\\u/g, "\\u")}"`);
+  } catch {
+    return raw;
+  }
+}
+
 async function sanitizeVaultItem(item) {
   const nid = String(item?.cookies?.NetflixId || "");
   const preview = nid.length > 14 ? `${nid.slice(0, 8)}…${nid.slice(-4)}` : "••••";
@@ -257,11 +268,67 @@ async function sanitizeVaultItem(item) {
     keysCount: Object.keys(item.cookies || {}).length,
     lastStatus: item.lastStatus || null,
     checkedAt: item.checkedAt || null,
+    plan: item.plan || null,
+    country: item.country || null,
+    hasActiveSub: item.hasActiveSub ?? null,
+    onHold: Boolean(item.onHold),
     fingerprint,
   };
 }
 
-async function probeNetflixCookie(cookies) {
+async function fetchAccountDetails(cookieHeader) {
+  try {
+    const res = await fetch(ACCOUNT_URL, {
+      method: "GET",
+      headers: {
+        Cookie: cookieHeader,
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      redirect: "follow",
+    });
+    if (!res.ok || String(res.url || "").includes("/login")) {
+      return null;
+    }
+    const html = await res.text();
+    const planM =
+      html.match(/"localizedPlanName"\s*:\s*\{[^}]*"value"\s*:\s*"([^"]+)"/) ||
+      html.match(/"planName"\s*:\s*"([^"]+)"/);
+    const countryM =
+      html.match(/"countryOfSignup"\s*:\s*"([^"]+)"/) ||
+      html.match(/"currentCountry"\s*:\s*"([^"]+)"/);
+    const holdM = html.match(/"isOnHold"\s*:\s*(true|false)/);
+    const statusM = html.match(/"membershipStatus"\s*:\s*"([^"]+)"/);
+
+    const plan = planM ? decodeJsonEscaped(planM[1]) : "";
+    const country = countryM ? countryM[1] : "";
+    const onHold = holdM ? holdM[1] === "true" : false;
+    const membershipStatus = statusM ? statusM[1] : "";
+
+    if (!plan && !membershipStatus && !country) {
+      return null;
+    }
+
+    const hasActiveSub =
+      membershipStatus === "CURRENT_MEMBER" &&
+      !onHold &&
+      Boolean(plan) &&
+      plan.toLowerCase() !== "free";
+
+    return {
+      plan: onHold ? (plan ? `${plan} (On Hold)` : "On Hold") : plan || membershipStatus || "Free",
+      country: country || null,
+      onHold,
+      membershipStatus: membershipStatus || null,
+      hasActiveSub,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function probeNetflixCookie(cookies, includeDetails = true) {
   const url = new URL(NETFLIX_API_URL);
   for (const [key, val] of Object.entries(QUERY_PARAMS)) {
     url.searchParams.set(key, val);
@@ -271,17 +338,21 @@ async function probeNetflixCookie(cookies) {
     .map((k) => `${k}=${cookies[k]}`)
     .join("; ");
 
-  const res = await fetch(url.toString(), {
+  const tokenPromise = fetch(url.toString(), {
     method: "GET",
     headers: {
       ...BASE_HEADERS,
       Cookie: cookieHeader,
     },
   });
+  const detailsPromise = includeDetails ? fetchAccountDetails(cookieHeader) : Promise.resolve(null);
+
+  const [res, details] = await Promise.all([tokenPromise, detailsPromise]);
 
   if (!res.ok) {
     return {
       alive: false,
+      hasActiveSub: false,
       reason: `HTTP ${res.status}`,
     };
   }
@@ -292,6 +363,7 @@ async function probeNetflixCookie(cookies) {
   if (!token) {
     return {
       alive: false,
+      hasActiveSub: false,
       reason: "Expired or invalid session",
     };
   }
@@ -299,6 +371,10 @@ async function probeNetflixCookie(cookies) {
   return {
     alive: true,
     expires: tokenData.expires ?? null,
+    plan: details?.plan ?? null,
+    country: details?.country ?? null,
+    onHold: Boolean(details?.onHold),
+    hasActiveSub: details ? details.hasActiveSub : null,
     result: {
       token,
       expires: tokenData.expires ?? null,
@@ -389,6 +465,76 @@ export default {
         return jsonResponse(request, { ok: true, cookie: await sanitizeVaultItem(item) }, 201);
       }
 
+      if (request.method === "POST" && path === "/api/cookies/import") {
+        const body = await request.json().catch(() => ({}));
+        const incoming = Array.isArray(body?.items) ? body.items : [];
+        if (incoming.length === 0) {
+          return jsonResponse(request, { ok: false, error: "No cookie files provided." }, 400);
+        }
+
+        const items = await readVault(env);
+        const existingHashes = new Set();
+        for (const it of items) {
+          const h = it.fingerprint || (await hashNetflixId(it?.cookies?.NetflixId || ""));
+          if (h) existingHashes.add(h);
+        }
+
+        let addedCount = 0;
+        let duplicateCount = 0;
+        let invalidCount = 0;
+        const now = new Date().toISOString();
+
+        for (let i = incoming.length - 1; i >= 0; i -= 1) {
+          const entry = incoming[i];
+          const rawName = String(entry?.name || "").trim() || `Cookie ${items.length + 1}`;
+          const parsed = parseCookiesInput(entry?.rawCookie);
+          if (parsed.error) {
+            invalidCount += 1;
+            continue;
+          }
+          const h = await hashNetflixId(parsed.cookies.NetflixId);
+          if (h && existingHashes.has(h)) {
+            duplicateCount += 1;
+            continue;
+          }
+          if (h) existingHashes.add(h);
+          items.unshift({
+            id: crypto.randomUUID(),
+            name: rawName,
+            cookies: parsed.cookies,
+            fingerprint: h,
+            updatedAt: now,
+          });
+          addedCount += 1;
+        }
+
+        if (addedCount > 0) {
+          await writeVault(env, items);
+        }
+
+        return jsonResponse(request, {
+          ok: true,
+          addedCount,
+          duplicateCount,
+          invalidCount,
+          cookies: await Promise.all(items.map(sanitizeVaultItem)),
+        });
+      }
+
+      if (request.method === "POST" && path === "/api/cookies/prune") {
+        const items = await readVault(env);
+        const kept = items.filter((item) => item.lastStatus !== "dead" && item.hasActiveSub !== false);
+        const removedCount = items.length - kept.length;
+        if (removedCount > 0) {
+          await writeVault(env, kept);
+        }
+        return jsonResponse(request, {
+          ok: true,
+          removedCount,
+          cookies: await Promise.all(kept.map(sanitizeVaultItem)),
+        });
+      }
+
       const cookieMatch = path.match(/^\/api\/cookies\/([^/]+)$/);
       if (cookieMatch) {
         const id = decodeURIComponent(cookieMatch[1]);
@@ -435,7 +581,9 @@ export default {
             cookies: nextCookies,
             fingerprint: await hashNetflixId(nextCookies.NetflixId),
             updatedAt: new Date().toISOString(),
-            ...(cookieChanged ? { lastStatus: null, checkedAt: null } : {}),
+            ...(cookieChanged
+              ? { lastStatus: null, checkedAt: null, plan: null, country: null, hasActiveSub: null, onHold: false }
+              : {}),
           };
           await writeVault(env, items);
           return jsonResponse(request, { ok: true, cookie: await sanitizeVaultItem(items[idx]) });
@@ -481,6 +629,10 @@ export default {
             ...items[targetIdx],
             lastStatus: status,
             checkedAt,
+            plan: probe.alive ? probe.plan : null,
+            country: probe.alive ? probe.country : null,
+            hasActiveSub: probe.hasActiveSub,
+            onHold: Boolean(probe.onHold),
           };
           await writeVault(env, items);
           updatedCookie = await sanitizeVaultItem(items[targetIdx]);
@@ -490,6 +642,10 @@ export default {
           ok: true,
           alive: probe.alive,
           status,
+          plan: probe.plan ?? null,
+          country: probe.country ?? null,
+          hasActiveSub: probe.hasActiveSub ?? null,
+          onHold: Boolean(probe.onHold),
           expires: probe.expires ?? null,
           reason: probe.reason ?? null,
           checkedAt,
@@ -520,7 +676,7 @@ export default {
           return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
         }
 
-        const probe = await probeNetflixCookie(cookies);
+        const probe = await probeNetflixCookie(cookies, true);
         const checkedAt = new Date().toISOString();
 
         if (items && targetIdx !== -1) {
@@ -528,6 +684,10 @@ export default {
             ...items[targetIdx],
             lastStatus: probe.alive ? "alive" : "dead",
             checkedAt,
+            plan: probe.alive ? probe.plan : null,
+            country: probe.alive ? probe.country : null,
+            hasActiveSub: probe.hasActiveSub,
+            onHold: Boolean(probe.onHold),
           };
           await writeVault(env, items);
         }
