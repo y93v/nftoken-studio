@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const DEFAULT_WORKER_URL = "https://nftoken-worker.ooog8c.workers.dev";
   const STORAGE_WORKER = "nf_studio_worker_url";
   const STORAGE_THEME = "nf_studio_theme";
   const SESSION_PIN = "nf_studio_pin";
@@ -741,7 +742,7 @@
       window.history.replaceState({}, "", `${window.location.pathname}${q ? `?${q}` : ""}${window.location.hash}`);
     }
 
-    state.workerUrl = normalizeWorkerUrl(localStorage.getItem(STORAGE_WORKER));
+    state.workerUrl = normalizeWorkerUrl(localStorage.getItem(STORAGE_WORKER) || DEFAULT_WORKER_URL);
     bindEvents();
 
     const cachedPin = sessionStorage.getItem(SESSION_PIN);
