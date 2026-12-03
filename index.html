@@ -11,7 +11,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <div class="lg-stage">
@@ -268,6 +268,7 @@
                 <input id="vault-import-input" type="file" multiple accept=".txt,.json,.cookie,.cookies" hidden />
                 <button id="vault-import-btn" class="lg-ghost-btn pill-sm" type="button">Import Files...</button>
                 <button id="vault-check-all-btn" class="lg-ghost-btn pill-sm" type="button">Check All</button>
+                <button id="vault-rename-all-btn" class="lg-ghost-btn pill-sm" type="button">Auto-Name All</button>
                 <button id="vault-prune-btn" class="lg-ghost-btn pill-sm is-danger-ghost" type="button">Remove Dead / Free</button>
                 <button id="vault-add-btn" class="lg-primary-pill pill-sm-cta" type="button">+ New Cookie</button>
               </div>
@@ -337,8 +338,8 @@
       </div>
 
       <label class="field-group">
-        <span>Name</span>
-        <input id="cookie-name-input" class="tonal-input" type="text" dir="auto" placeholder="Cookie 1" maxlength="60" required />
+        <span>Name <small class="field-hint">(optional — auto-named if blank)</small></span>
+        <input id="cookie-name-input" class="tonal-input" type="text" dir="auto" placeholder="Auto: Plan · Country (leave blank)" maxlength="60" />
       </label>
 
       <div class="field-group">
@@ -416,7 +417,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=7" defer></script>
-  <script src="./app.js?v=7" defer></script>
+  <script src="./backdrop.js?v=8" defer></script>
+  <script src="./app.js?v=8" defer></script>
 </body>
 </html>

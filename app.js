@@ -75,6 +75,7 @@
     vaultImportInput: document.getElementById("vault-import-input"),
     vaultImportBtn: document.getElementById("vault-import-btn"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
+    vaultRenameAllBtn: document.getElementById("vault-rename-all-btn"),
     vaultPruneBtn: document.getElementById("vault-prune-btn"),
     vaultAddBtn: document.getElementById("vault-add-btn"),
     vaultDropzone: document.getElementById("vault-dropzone"),
@@ -367,6 +368,7 @@
     const nextStatus = res.status || (res.alive ? "alive" : "dead");
     state.vault[idx] = {
       ...prev,
+      name: res.cookie?.name ? res.cookie.name : prev.name,
       lastStatus: nextStatus,
       checkedAt: res.checkedAt || new Date().toISOString(),
       plan: res.plan !== undefined ? res.plan : prev.plan,
@@ -485,7 +487,9 @@
 
   function renderVaultTab() {
     const query = state.searchQuery.trim().toLowerCase();
-    const filtered = state.vault.filter((c) => c.name.toLowerCase().includes(query));
+    const filtered = state.vault.filter((c) =>
+      [c.name, c.plan, c.country].filter(Boolean).join(" ").toLowerCase().includes(query)
+    );
     els.vaultManageList.innerHTML = "";
 
     if (filtered.length === 0) {
@@ -781,6 +785,104 @@
     }
   }
 
+  function formatSmartBaseClient(plan, country) {
+    const p = String(plan || "").replace(/\s+/g, " ").trim();
+    const c = String(country || "").trim().toUpperCase();
+    if (p && c) return `${p} · ${c}`;
+    if (p) return p;
+    if (c) return `Account · ${c}`;
+    return "Account";
+  }
+
+  let autoNameAborted = false;
+  let autoNameRunning = false;
+
+  async function handleAutoNameAll() {
+    if (autoNameRunning) {
+      autoNameAborted = true;
+      els.vaultRenameAllBtn.textContent = "Stopping…";
+      return;
+    }
+    if (state.vault.length === 0) {
+      showToast("No saved cookies to auto-name");
+      return;
+    }
+
+    const prev = els.vaultRenameAllBtn.textContent;
+    autoNameRunning = true;
+    autoNameAborted = false;
+
+    try {
+      const needsProbe = state.vault.filter(
+        (c) => !c.checkedAt || (c.lastStatus === "alive" && !c.plan && !c.country)
+      );
+
+      for (let i = 0; i < needsProbe.length; i += 1) {
+        if (autoNameAborted) break;
+        const item = needsProbe[i];
+        els.vaultRenameAllBtn.textContent = `Stop (${i + 1}/${needsProbe.length})`;
+        const res = await probeCookieStatus({ cookieId: item.id, autoName: true });
+        applyLocalCookieStatus(item.id, res);
+        renderDashboard();
+        renderVaultTab();
+      }
+
+      if (!autoNameAborted) {
+        els.vaultRenameAllBtn.textContent = "Renaming…";
+        let renamedCount = 0;
+        try {
+          const renameRes = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
+          if (Array.isArray(renameRes.cookies)) {
+            state.vault = renameRes.cookies;
+          } else {
+            await loadVault();
+          }
+          renamedCount = renameRes.renamedCount ?? 0;
+        } catch (err) {
+          if (err.status !== 404) throw err;
+          const used = new Set();
+          for (const item of state.vault) {
+            let nextName = item.name;
+            if (item.plan || item.country || item.lastStatus === "dead") {
+              const base =
+                item.plan || item.country
+                  ? formatSmartBaseClient(item.plan, item.country)
+                  : "Dead";
+              let n = 1;
+              while (used.has(`${base} ${n}`.toLowerCase())) n += 1;
+              nextName = `${base} ${n}`;
+              used.add(nextName.toLowerCase());
+            } else {
+              used.add(String(item.name || "").trim().toLowerCase());
+            }
+            if (nextName !== item.name) {
+              await apiRequest(`/api/cookies/${encodeURIComponent(item.id)}`, {
+                method: "PUT",
+                body: JSON.stringify({ name: nextName }),
+              });
+              renamedCount += 1;
+            }
+          }
+          await loadVault();
+        }
+        renderDashboard();
+        renderVaultTab();
+        showToast(
+          renamedCount > 0
+            ? `Auto-named ${renamedCount} saved cookie(s)`
+            : "All saved cookies already cleanly named"
+        );
+      } else {
+        showToast("Auto-naming stopped");
+      }
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      autoNameRunning = false;
+      els.vaultRenameAllBtn.textContent = prev;
+    }
+  }
+
   async function handleGenerate() {
     const payload = getActivePayload();
     if (!payload) return;
@@ -935,11 +1037,15 @@
       const current = state.vault.find((c) => c.id === editId);
       if (!current) return;
       els.cookieDialogTitle.textContent = "Edit Saved Cookie";
+      els.cookieNameInput.required = true;
+      els.cookieNameInput.placeholder = "Cookie name";
       els.cookieNameInput.value = current.name;
       els.cookieValueInput.value = "";
       els.cookieValueHint.textContent = "Leave cookie content blank to keep the existing stored cookie.";
     } else {
       els.cookieDialogTitle.textContent = "Add Saved Cookie";
+      els.cookieNameInput.required = false;
+      els.cookieNameInput.placeholder = "Auto: Plan · Country (leave blank)";
       els.cookieNameInput.value = "";
       els.cookieValueInput.value = prefillRaw;
       els.cookieValueHint.textContent = "Supports JSON, Netscape, Cookie header, or raw NetflixId.";
@@ -1080,6 +1186,7 @@
       if (e.target.files?.length) importCookieFiles(e.target.files);
     });
     els.vaultCheckAllBtn.addEventListener("click", handleCheckAllVault);
+    els.vaultRenameAllBtn.addEventListener("click", handleAutoNameAll);
     els.vaultPruneBtn.addEventListener("click", handlePruneInactive);
     els.generateBtn.addEventListener("click", handleGenerate);
 
@@ -1126,7 +1233,7 @@
       const name = els.cookieNameInput.value.trim();
       const rawCookie = els.cookieValueInput.value.trim();
 
-      if (!name) {
+      if (state.editingId && !name) {
         els.cookieFormError.textContent = "Please enter a cookie name.";
         els.cookieFormError.hidden = false;
         return;
@@ -1137,7 +1244,11 @@
         return;
       }
 
+      const prevBtnText = els.cookieSaveSubmit.textContent;
       els.cookieSaveSubmit.disabled = true;
+      if (!state.editingId && !name) {
+        els.cookieSaveSubmit.textContent = "Checking Plan & Saving…";
+      }
       try {
         let saved;
         if (state.editingId) {
@@ -1148,20 +1259,21 @@
         } else {
           saved = await apiRequest("/api/cookies", {
             method: "POST",
-            body: JSON.stringify({ name, rawCookie }),
+            body: JSON.stringify({ name: name || undefined, rawCookie }),
           });
         }
         els.cookieDialog.close();
         state.quickMode = false;
         state.selectedId = saved.cookie.id;
         state.lastLinks = null;
-        showToast(state.editingId ? "Cookie updated" : "Cookie saved to cloud");
+        showToast(state.editingId ? "Cookie updated" : `Saved as "${saved.cookie.name}"`);
         await loadVault();
       } catch (err) {
         els.cookieFormError.textContent = err.message;
         els.cookieFormError.hidden = false;
       } finally {
         els.cookieSaveSubmit.disabled = false;
+        els.cookieSaveSubmit.textContent = prevBtnText;
       }
     });
 

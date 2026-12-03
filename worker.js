@@ -256,6 +256,45 @@ function decodeJsonEscaped(raw) {
   }
 }
 
+function formatSmartBaseName(plan, country) {
+  const cleanPlan = String(plan || "").replace(/\s+/g, " ").trim();
+  const cleanCountry = String(country || "").trim().toUpperCase();
+  let base = "Account";
+  if (cleanPlan && cleanCountry) {
+    base = `${cleanPlan} · ${cleanCountry}`;
+  } else if (cleanPlan) {
+    base = cleanPlan;
+  } else if (cleanCountry) {
+    base = `Account · ${cleanCountry}`;
+  }
+  return base.slice(0, 52).trim() || "Account";
+}
+
+function assignUniqueSmartName(items, baseName, excludeId = null) {
+  const cleanBase = String(baseName || "Account").replace(/\s+/g, " ").trim().slice(0, 52) || "Account";
+  const taken = new Set();
+  for (const item of items || []) {
+    if (excludeId && item?.id === excludeId) continue;
+    if (item?.name) taken.add(String(item.name).trim().toLowerCase());
+  }
+  let n = 1;
+  while (taken.has(`${cleanBase} ${n}`.toLowerCase())) {
+    n += 1;
+  }
+  return `${cleanBase} ${n}`;
+}
+
+function assignUniqueFromSet(usedLowerNames, baseName) {
+  const cleanBase = String(baseName || "Account").replace(/\s+/g, " ").trim().slice(0, 52) || "Account";
+  let n = 1;
+  while (usedLowerNames.has(`${cleanBase} ${n}`.toLowerCase())) {
+    n += 1;
+  }
+  const chosen = `${cleanBase} ${n}`;
+  usedLowerNames.add(chosen.toLowerCase());
+  return chosen;
+}
+
 async function sanitizeVaultItem(item) {
   const nid = String(item?.cookies?.NetflixId || "");
   const preview = nid.length > 14 ? `${nid.slice(0, 8)}…${nid.slice(-4)}` : "••••";
@@ -424,12 +463,55 @@ export default {
         });
       }
 
+      if (request.method === "POST" && path === "/api/cookies/rename-all") {
+        const items = await readVault(env);
+        const usedLowerNames = new Set();
+        let renamedCount = 0;
+
+        for (let i = 0; i < items.length; i += 1) {
+          const item = items[i];
+          const prevName = String(item.name || "").trim();
+          let nextName = prevName;
+
+          if (item.plan || item.country) {
+            const base = formatSmartBaseName(item.plan, item.country);
+            nextName = assignUniqueFromSet(usedLowerNames, base);
+          } else if (item.lastStatus === "dead") {
+            nextName = assignUniqueFromSet(usedLowerNames, "Dead");
+          } else if (prevName && !usedLowerNames.has(prevName.toLowerCase())) {
+            usedLowerNames.add(prevName.toLowerCase());
+            nextName = prevName;
+          } else {
+            const m = prevName.match(/^(.*?)\s+(\d+)$/);
+            const fallbackBase = (m ? m[1] : prevName).trim() || "Account";
+            nextName = assignUniqueFromSet(usedLowerNames, fallbackBase);
+          }
+
+          if (nextName !== prevName) {
+            renamedCount += 1;
+          }
+          items[i] = {
+            ...item,
+            name: nextName,
+          };
+        }
+
+        if (renamedCount > 0) {
+          await writeVault(env, items);
+        }
+
+        const sanitized = await Promise.all(items.map(sanitizeVaultItem));
+        return jsonResponse(request, {
+          ok: true,
+          renamedCount,
+          totalCount: items.length,
+          cookies: sanitized,
+        });
+      }
+
       if (request.method === "POST" && path === "/api/cookies") {
         const body = await request.json().catch(() => ({}));
-        const name = String(body?.name || "").trim();
-        if (!name) {
-          return jsonResponse(request, { ok: false, error: "Please enter a name for the cookie." }, 400);
-        }
+        let requestedName = String(body?.name || "").trim();
 
         const parsed = parseCookiesInput(body?.rawCookie);
         if (parsed.error) {
@@ -452,12 +534,34 @@ export default {
         }
 
         const now = new Date().toISOString();
+        let finalName = requestedName;
+        let metaFields = {};
+
+        if (!finalName) {
+          const probe = await probeNetflixCookie(parsed.cookies, true);
+          const base = probe.alive ? formatSmartBaseName(probe.plan, probe.country) : "Dead";
+          finalName = assignUniqueSmartName(items, base);
+          metaFields = {
+            lastStatus: probe.alive ? "alive" : "dead",
+            checkedAt: now,
+            plan: probe.alive ? probe.plan : null,
+            country: probe.alive ? probe.country : null,
+            hasActiveSub: probe.hasActiveSub,
+            onHold: Boolean(probe.onHold),
+          };
+        } else if (items.some((x) => String(x?.name || "").trim().toLowerCase() === finalName.toLowerCase())) {
+          const m = finalName.match(/^(.*?)\s+(\d+)$/);
+          const base = (m ? m[1] : finalName).trim() || "Account";
+          finalName = assignUniqueSmartName(items, base);
+        }
+
         const item = {
           id: crypto.randomUUID(),
-          name,
+          name: finalName,
           cookies: parsed.cookies,
           fingerprint: await hashNetflixId(parsed.cookies.NetflixId),
           updatedAt: now,
+          ...metaFields,
         };
         items.unshift(item);
         await writeVault(env, items);
@@ -486,7 +590,6 @@ export default {
 
         for (let i = incoming.length - 1; i >= 0; i -= 1) {
           const entry = incoming[i];
-          const rawName = String(entry?.name || "").trim() || `Cookie ${items.length + 1}`;
           const parsed = parseCookiesInput(entry?.rawCookie);
           if (parsed.error) {
             invalidCount += 1;
@@ -498,9 +601,17 @@ export default {
             continue;
           }
           if (h) existingHashes.add(h);
+          let finalName = String(entry?.name || "").trim();
+          if (!finalName) {
+            finalName = assignUniqueSmartName(items, "Cookie");
+          } else if (items.some((x) => String(x?.name || "").trim().toLowerCase() === finalName.toLowerCase())) {
+            const m = finalName.match(/^(.*?)\s+(\d+)$/);
+            const base = (m ? m[1] : finalName).trim() || "Account";
+            finalName = assignUniqueSmartName(items, base);
+          }
           items.unshift({
             id: crypto.randomUUID(),
-            name: rawName,
+            name: finalName,
             cookies: parsed.cookies,
             fingerprint: h,
             updatedAt: now,
@@ -625,8 +736,20 @@ export default {
         let updatedCookie = null;
 
         if (items && targetIdx !== -1) {
+          const curItem = items[targetIdx];
+          let nextName = curItem.name;
+          const isPlaceholder = /^(Cookie|Account)(\s+\d+)?$/i.test(String(curItem.name || "").trim());
+          if (body?.autoName || isPlaceholder) {
+            if (probe.alive && (probe.plan || probe.country)) {
+              nextName = assignUniqueSmartName(items, formatSmartBaseName(probe.plan, probe.country), curItem.id);
+            } else if (!probe.alive && body?.autoName) {
+              nextName = assignUniqueSmartName(items, "Dead", curItem.id);
+            }
+          }
+
           items[targetIdx] = {
-            ...items[targetIdx],
+            ...curItem,
+            name: nextName,
             lastStatus: status,
             checkedAt,
             plan: probe.alive ? probe.plan : null,
