@@ -1,7 +1,7 @@
 /**
- * Restrained Neutral Apple Spatial Stage (WebGL2).
- * Dark Mode: Matte graphite (#141416) with slow brushed-silver caustics.
- * Light Mode: Serene alabaster (#F5F5F7) with subtle pearl silk waves.
+ * Luminous Spatial Stage (WebGL2) for Liquid Glass Refraction.
+ * Dark Mode: Deep obsidian-slate with soft sapphire-silver translucent caustics.
+ * Light Mode: Pearl alabaster mist with airy crystalline light blooms.
  */
 (() => {
   "use strict";
@@ -24,26 +24,33 @@ out vec4 outColor;
 
 void main() {
   vec2 uv = gl_FragCoord.xy / max(u_res, vec2(1.0));
-  vec2 ptr = (u_pointer - 0.5) * 0.10;
-  float t = u_time * 0.16;
+  vec2 ptr = (u_pointer - 0.5) * 0.14;
+  float t = u_time * 0.18;
 
-  vec2 c1 = vec2(0.26 + 0.05 * sin(t), 0.78 + 0.04 * cos(t * 0.8)) + ptr * 0.6;
-  vec2 c2 = vec2(0.78 + 0.05 * cos(t * 0.7), 0.22 + 0.05 * sin(t * 0.9)) - ptr * 0.4;
+  vec2 c1 = vec2(0.24 + 0.07 * sin(t), 0.78 + 0.05 * cos(t * 0.8)) + ptr * 0.7;
+  vec2 c2 = vec2(0.78 + 0.06 * cos(t * 0.7), 0.24 + 0.06 * sin(t * 0.9)) - ptr * 0.5;
+  vec2 c3 = vec2(0.50 + 0.08 * sin(t * 0.5 + 1.2), 0.52 + 0.06 * cos(t * 0.6));
 
-  float g1 = exp(-dot(uv - c1, uv - c1) * 3.2);
-  float g2 = exp(-dot(uv - c2, uv - c2) * 3.6);
-  float silk = sin((uv.x * 1.1 + uv.y * 0.75) * 6.5 + sin(uv.y * 3.0 + t) * 0.6) * 0.5 + 0.5;
-  float shimmer = smoothstep(0.68, 1.0, silk);
+  float g1 = exp(-dot(uv - c1, uv - c1) * 2.6);
+  float g2 = exp(-dot(uv - c2, uv - c2) * 3.0);
+  float g3 = exp(-dot(uv - c3, uv - c3) * 2.2);
+
+  float silk = sin((uv.x * 1.15 + uv.y * 0.8) * 6.0 + sin(uv.y * 3.1 + t) * 0.65) * 0.5 + 0.5;
+  float shimmer = smoothstep(0.58, 1.0, silk);
 
   if (u_isLight > 0.5) {
-    vec3 base = mix(vec3(0.945, 0.945, 0.957), vec3(0.968, 0.968, 0.976), uv.y);
-    base += vec3(0.025) * g1 + vec3(0.015) * g2;
-    base -= vec3(0.014) * shimmer * (1.0 - uv.y * 0.5);
+    vec3 base = mix(vec3(0.925, 0.942, 0.968), vec3(0.972, 0.978, 0.992), uv.y);
+    base += vec3(0.055, 0.075, 0.115) * g1 * 0.55;
+    base += vec3(0.045, 0.070, 0.105) * g2 * 0.45;
+    base += vec3(0.030, 0.045, 0.075) * g3 * 0.35;
+    base -= vec3(0.012, 0.010, 0.008) * shimmer * (1.0 - uv.y * 0.5);
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   } else {
-    vec3 base = mix(vec3(0.075, 0.075, 0.082), vec3(0.094, 0.094, 0.104), smoothstep(0.0, 1.0, uv.y));
-    base += vec3(0.036, 0.038, 0.044) * g1 + vec3(0.022, 0.024, 0.028) * g2;
-    base += vec3(0.016, 0.017, 0.020) * shimmer;
+    vec3 base = mix(vec3(0.048, 0.055, 0.078), vec3(0.075, 0.086, 0.118), smoothstep(0.0, 1.0, uv.y));
+    base += vec3(0.055, 0.125, 0.240) * g1 * 0.65;
+    base += vec3(0.042, 0.095, 0.185) * g2 * 0.58;
+    base += vec3(0.048, 0.062, 0.105) * g3 * 0.50;
+    base += vec3(0.022, 0.032, 0.048) * shimmer;
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   }
 }`;

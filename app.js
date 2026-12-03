@@ -33,6 +33,8 @@
 
     appShell: document.getElementById("app-shell"),
     brandSubtitle: document.getElementById("brand-subtitle"),
+    themeColorMeta: document.getElementById("theme-color-meta"),
+    segNav: document.getElementById("seg-nav"),
     segButtons: Array.from(document.querySelectorAll(".lg-seg-btn")),
     segLens: document.getElementById("seg-lens"),
     vaultCount: document.getElementById("vault-count"),
@@ -136,6 +138,7 @@
     const isLight = state.theme === "light";
     els.themeIconSun.hidden = isLight;
     els.themeIconMoon.hidden = !isLight;
+    els.themeColorMeta?.setAttribute("content", isLight ? "#F2F5FA" : "#0D0F14");
     glCtrl?.update?.({ isLight });
   }
 
@@ -294,8 +297,9 @@
 
   function positionSegLens() {
     const activeBtn = els.segButtons.find((b) => b.classList.contains("is-active"));
-    if (!activeBtn || !els.segLens) return;
-    const offset = activeBtn.offsetLeft - 4;
+    if (!activeBtn || !els.segLens || !els.segLens.parentElement) return;
+    const padLeft = parseFloat(getComputedStyle(els.segLens.parentElement).paddingLeft) || 4;
+    const offset = activeBtn.offsetLeft - padLeft;
     els.segLens.style.width = `${activeBtn.offsetWidth}px`;
     els.segLens.style.transform = `translateX(${offset}px)`;
   }
@@ -509,21 +513,25 @@
       const info = document.createElement("div");
       info.className = "cookie-row-main";
 
+      const rowHead = document.createElement("div");
+      rowHead.className = "cookie-row-head";
+
       const title = document.createElement("strong");
       title.setAttribute("dir", "auto");
       title.textContent = item.name;
+      rowHead.appendChild(title);
+
+      const badge = createStatusBadge(item);
+      if (badge) rowHead.appendChild(badge);
 
       const sub = document.createElement("span");
       sub.className = "cp-mono";
       sub.textContent = `NetflixId (${item.preview}) · ${formatRelativeDate(item.updatedAt)}`;
 
-      info.append(title, sub);
+      info.append(rowHead, sub);
 
       const actions = document.createElement("div");
       actions.className = "manage-actions";
-
-      const badge = createStatusBadge(item);
-      if (badge) actions.appendChild(badge);
 
       const checkBtn = document.createElement("button");
       checkBtn.type = "button";
@@ -1091,12 +1099,17 @@
 
   /* Event Bindings */
   function bindEvents() {
-    document.addEventListener("pointermove", (e) => {
+    const onPointerGlow = (e) => {
       const el = e.target.closest("[data-fresnel]");
       if (el) updateFresnelVars(e, el);
-    });
+    };
+    document.addEventListener("pointermove", onPointerGlow, { passive: true });
+    document.addEventListener("pointerdown", onPointerGlow, { passive: true });
 
     window.addEventListener("resize", () => requestAnimationFrame(positionSegLens));
+    if (window.ResizeObserver && els.segNav) {
+      new ResizeObserver(() => requestAnimationFrame(positionSegLens)).observe(els.segNav);
+    }
 
     document.querySelectorAll(".keypad .key-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
