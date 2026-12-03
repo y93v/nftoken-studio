@@ -809,7 +809,36 @@ textarea:focus-visible {
 
 .cta-bar {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cta-status {
+  display: flex;
+  align-items: center;
+}
+
+.cta-actions,
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill-check {
+  height: 42px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.cookie-row-tail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 /* Results */
@@ -822,18 +851,26 @@ textarea:focus-visible {
 }
 
 .badge-emerald,
+.badge-rose,
 .badge-neutral {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 3px 10px;
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 620;
+  white-space: nowrap;
 }
 
 .badge-emerald {
   background: rgba(48, 209, 88, 0.14);
   color: var(--cp-emerald);
+}
+
+.badge-rose {
+  background: rgba(255, 69, 58, 0.14);
+  color: var(--cp-rose);
 }
 
 .badge-neutral {

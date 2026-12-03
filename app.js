@@ -58,6 +58,8 @@
     quickSaveBtn: document.getElementById("quick-save-btn"),
     quickClearBtn: document.getElementById("quick-clear-btn"),
     toggleQuickBtn: document.getElementById("toggle-quick-btn"),
+    checkBtn: document.getElementById("check-btn"),
+    checkResultPill: document.getElementById("check-result-pill"),
     generateBtn: document.getElementById("generate-btn"),
 
     resultsCard: document.getElementById("results-card"),
@@ -69,6 +71,7 @@
     openPhone: document.getElementById("open-phone"),
     openTv: document.getElementById("open-tv"),
 
+    vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
     vaultAddBtn: document.getElementById("vault-add-btn"),
     vaultSearch: document.getElementById("vault-search"),
     vaultManageList: document.getElementById("vault-manage-list"),
@@ -328,6 +331,52 @@
     }
   }
 
+  function createStatusBadge(status) {
+    if (status !== "alive" && status !== "dead") return null;
+    const badge = document.createElement("span");
+    badge.className = status === "alive" ? "badge-emerald" : "badge-rose";
+    badge.textContent = status === "alive" ? "Alive" : "Dead";
+    return badge;
+  }
+
+  function applyLocalCookieStatus(cookieId, status, checkedAt = new Date().toISOString()) {
+    const idx = state.vault.findIndex((c) => c.id === cookieId);
+    if (idx !== -1) {
+      state.vault[idx] = { ...state.vault[idx], lastStatus: status, checkedAt };
+    }
+  }
+
+  function setCheckPill(status, text) {
+    if (!status) {
+      els.checkResultPill.hidden = true;
+      return;
+    }
+    els.checkResultPill.className = status === "alive" ? "badge-emerald" : status === "dead" ? "badge-rose" : "badge-neutral";
+    els.checkResultPill.textContent = text;
+    els.checkResultPill.hidden = false;
+  }
+
+  async function probeCookieStatus(payload) {
+    try {
+      return await apiRequest("/api/check", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      try {
+        const gen = await apiRequest("/api/generate", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        return { ok: true, alive: true, status: "alive", expires: gen.expires ?? null };
+      } catch (genErr) {
+        if (genErr.status === 401 || genErr.status === 404) throw genErr;
+        return { ok: true, alive: false, status: "dead", reason: genErr.message };
+      }
+    }
+  }
+
   function renderDashboard() {
     els.vaultCount.textContent = String(state.vault.length);
     els.cookieRows.innerHTML = "";
@@ -357,16 +406,24 @@
 
       main.append(title, meta);
 
+      const tail = document.createElement("div");
+      tail.className = "cookie-row-tail";
+
+      const badge = createStatusBadge(item.lastStatus);
+      if (badge) tail.appendChild(badge);
+
       const check = document.createElement("span");
       check.className = "row-check";
       check.innerHTML =
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      tail.appendChild(check);
 
-      row.append(main, check);
+      row.append(main, tail);
       row.addEventListener("click", () => {
         state.quickMode = false;
         state.selectedId = item.id;
         state.lastLinks = null;
+        setCheckPill(null, "");
         renderDashboard();
       });
       els.cookieRows.appendChild(row);
@@ -424,6 +481,30 @@
       const actions = document.createElement("div");
       actions.className = "manage-actions";
 
+      const badge = createStatusBadge(item.lastStatus);
+      if (badge) actions.appendChild(badge);
+
+      const checkBtn = document.createElement("button");
+      checkBtn.type = "button";
+      checkBtn.className = "lg-ghost-btn pill-xs";
+      checkBtn.textContent = "Check";
+      checkBtn.addEventListener("click", async () => {
+        checkBtn.disabled = true;
+        checkBtn.textContent = "Checking…";
+        try {
+          const res = await probeCookieStatus({ cookieId: item.id });
+          applyLocalCookieStatus(item.id, res.alive ? "alive" : "dead", res.checkedAt);
+          renderDashboard();
+          renderVaultTab();
+          showToast(res.alive ? `${item.name}: Alive` : `${item.name}: Dead`);
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          checkBtn.disabled = false;
+          checkBtn.textContent = "Check";
+        }
+      });
+
       const useBtn = document.createElement("button");
       useBtn.type = "button";
       useBtn.className = "lg-ghost-btn pill-xs";
@@ -432,6 +513,7 @@
         state.quickMode = false;
         state.selectedId = item.id;
         state.lastLinks = null;
+        setCheckPill(null, "");
         switchTab("dashboard");
         renderDashboard();
       });
@@ -452,27 +534,93 @@
         els.deleteDialog.showModal();
       });
 
-      actions.append(useBtn, editBtn, delBtn);
+      actions.append(checkBtn, useBtn, editBtn, delBtn);
       row.append(info, actions);
       els.vaultManageList.appendChild(row);
     }
   }
 
-  async function handleGenerate() {
-    let payload;
+  function getActivePayload() {
     if (state.quickMode) {
       const rawCookie = els.quickCookieInput.value.trim();
       if (!rawCookie) {
         showToast("Paste a cookie first");
-        return;
+        return null;
       }
-      payload = { rawCookie };
-    } else if (state.selectedId) {
-      payload = { cookieId: state.selectedId };
-    } else {
-      showToast("Select a saved cookie or enable Quick Paste");
+      return { rawCookie };
+    }
+    if (state.selectedId) {
+      return { cookieId: state.selectedId };
+    }
+    showToast("Select a saved cookie or enable Quick Paste");
+    return null;
+  }
+
+  async function handleCheckActive() {
+    const payload = getActivePayload();
+    if (!payload) return;
+
+    const labelSpan = els.checkBtn.querySelector("span");
+    const prevText = labelSpan.textContent;
+    els.checkBtn.disabled = true;
+    labelSpan.textContent = "Checking…";
+    setCheckPill("checking", "Checking cookie…");
+
+    try {
+      const res = await probeCookieStatus(payload);
+      const status = res.alive ? "alive" : "dead";
+      if (payload.cookieId) {
+        applyLocalCookieStatus(payload.cookieId, status, res.checkedAt);
+        renderDashboard();
+        renderVaultTab();
+      }
+      if (res.alive) {
+        setCheckPill("alive", "Cookie Alive · Valid Session");
+        showToast("Cookie is alive and working");
+      } else {
+        setCheckPill("dead", "Cookie Dead · Expired or Invalid");
+        showToast("Cookie is dead or expired");
+      }
+    } catch (err) {
+      setCheckPill("dead", err.message);
+      showToast(err.message);
+    } finally {
+      els.checkBtn.disabled = false;
+      labelSpan.textContent = prevText;
+    }
+  }
+
+  async function handleCheckAllVault() {
+    if (state.vault.length === 0) {
+      showToast("No saved cookies to check");
       return;
     }
+    const prev = els.vaultCheckAllBtn.textContent;
+    els.vaultCheckAllBtn.disabled = true;
+    let aliveCount = 0;
+
+    try {
+      for (let i = 0; i < state.vault.length; i += 1) {
+        const item = state.vault[i];
+        els.vaultCheckAllBtn.textContent = `Checking ${i + 1}/${state.vault.length}…`;
+        const res = await probeCookieStatus({ cookieId: item.id });
+        if (res.alive) aliveCount += 1;
+        applyLocalCookieStatus(item.id, res.alive ? "alive" : "dead", res.checkedAt);
+        renderDashboard();
+        renderVaultTab();
+      }
+      showToast(`Checked ${state.vault.length}: ${aliveCount} alive`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.vaultCheckAllBtn.disabled = false;
+      els.vaultCheckAllBtn.textContent = prev;
+    }
+  }
+
+  async function handleGenerate() {
+    const payload = getActivePayload();
+    if (!payload) return;
 
     const labelSpan = els.generateBtn.querySelector("span");
     const prevText = labelSpan.textContent;
@@ -485,9 +633,20 @@
         body: JSON.stringify(payload),
       });
       state.lastLinks = result;
+      if (payload.cookieId) {
+        applyLocalCookieStatus(payload.cookieId, "alive");
+      }
+      setCheckPill("alive", "Cookie Alive · Token Ready");
       renderDashboard();
+      renderVaultTab();
       showToast("NFToken links generated");
     } catch (err) {
+      if (payload.cookieId && err.status === 400) {
+        applyLocalCookieStatus(payload.cookieId, "dead");
+        setCheckPill("dead", "Cookie Dead · Expired or Invalid");
+        renderDashboard();
+        renderVaultTab();
+      }
       showToast(err.message);
     } finally {
       els.generateBtn.disabled = false;
@@ -611,6 +770,7 @@
     els.toggleQuickBtn.addEventListener("click", () => {
       state.quickMode = !state.quickMode;
       state.lastLinks = null;
+      setCheckPill(null, "");
       renderDashboard();
       if (state.quickMode) els.quickCookieInput.focus();
     });
@@ -627,6 +787,7 @@
     els.quickClearBtn.addEventListener("click", () => {
       els.quickCookieInput.value = "";
       state.lastLinks = null;
+      setCheckPill(null, "");
       renderDashboard();
     });
 
@@ -634,6 +795,8 @@
       openCookieDialog("add", els.quickCookieInput.value.trim());
     });
 
+    els.checkBtn.addEventListener("click", handleCheckActive);
+    els.vaultCheckAllBtn.addEventListener("click", handleCheckAllVault);
     els.generateBtn.addEventListener("click", handleGenerate);
 
     els.vaultSearch.addEventListener("input", (e) => {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <title>NFToken Studio</title>
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <div class="lg-stage">
@@ -168,12 +168,23 @@
             </div>
 
             <div class="cta-bar">
-              <button id="generate-btn" class="lg-primary-pill" type="button">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" />
-                </svg>
-                <span>Generate Token Links</span>
-              </button>
+              <div class="cta-status">
+                <span id="check-result-pill" class="badge-neutral" hidden></span>
+              </div>
+              <div class="cta-actions">
+                <button id="check-btn" class="lg-ghost-btn pill-check" type="button">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                  </svg>
+                  <span>Check Alive</span>
+                </button>
+                <button id="generate-btn" class="lg-primary-pill" type="button">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" />
+                  </svg>
+                  <span>Generate Token Links</span>
+                </button>
+              </div>
             </div>
 
             <!-- Generated Links Output -->
@@ -224,7 +235,10 @@
                 <h2 class="cp-display">Manage Saved Cookies</h2>
                 <p class="section-sub">Stored in Cloudflare KV across all your devices</p>
               </div>
-              <button id="vault-add-btn" class="lg-primary-pill pill-sm-cta" type="button">+ New Cookie</button>
+              <div class="section-actions">
+                <button id="vault-check-all-btn" class="lg-ghost-btn pill-sm" type="button">Check All</button>
+                <button id="vault-add-btn" class="lg-primary-pill pill-sm-cta" type="button">+ New Cookie</button>
+              </div>
             </div>
 
             <div class="lg-tonal-group">
@@ -365,7 +379,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=3" defer></script>
-  <script src="./app.js?v=3" defer></script>
+  <script src="./backdrop.js?v=4" defer></script>
+  <script src="./app.js?v=4" defer></script>
 </body>
 </html>

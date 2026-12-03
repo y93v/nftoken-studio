@@ -221,10 +221,12 @@ function sanitizeVaultItem(item) {
     updatedAt: item.updatedAt,
     preview,
     keysCount: Object.keys(item.cookies || {}).length,
+    lastStatus: item.lastStatus || null,
+    checkedAt: item.checkedAt || null,
   };
 }
 
-async function requestNetflixToken(cookies) {
+async function probeNetflixCookie(cookies) {
   const url = new URL(NETFLIX_API_URL);
   for (const [key, val] of Object.entries(QUERY_PARAMS)) {
     url.searchParams.set(key, val);
@@ -243,23 +245,32 @@ async function requestNetflixToken(cookies) {
   });
 
   if (!res.ok) {
-    const snippet = (await res.text()).slice(0, 500);
-    throw new Error(`Netflix API HTTP ${res.status}: ${snippet}`);
+    return {
+      alive: false,
+      reason: `HTTP ${res.status}`,
+    };
   }
 
-  const data = await res.json();
+  const data = await res.json().catch(() => null);
   const tokenData = data?.value?.account?.token?.default || {};
   const token = tokenData.token;
   if (!token) {
-    throw new Error("NFToken missing in API response. Cookie may be expired or invalid.");
+    return {
+      alive: false,
+      reason: "Expired or invalid session",
+    };
   }
 
   return {
-    token,
+    alive: true,
     expires: tokenData.expires ?? null,
-    loginUrl: `https://netflix.com/?nftoken=${token}`,
-    loginUrlPhone: `https://netflix.com/unsupported?nftoken=${token}`,
-    loginUrlTv: `https://netflix.com/tv8?nftoken=${token}`,
+    result: {
+      token,
+      expires: tokenData.expires ?? null,
+      loginUrl: `https://netflix.com/?nftoken=${token}`,
+      loginUrlPhone: `https://netflix.com/unsupported?nftoken=${token}`,
+      loginUrlTv: `https://netflix.com/tv8?nftoken=${token}`,
+    },
   };
 }
 
@@ -345,12 +356,14 @@ export default {
           }
 
           let nextCookies = items[idx].cookies;
+          let cookieChanged = false;
           if (body?.rawCookie && String(body.rawCookie).trim()) {
             const parsed = parseCookiesInput(body.rawCookie);
             if (parsed.error) {
               return jsonResponse(request, { ok: false, error: parsed.error }, 400);
             }
             nextCookies = parsed.cookies;
+            cookieChanged = true;
           }
 
           items[idx] = {
@@ -358,6 +371,7 @@ export default {
             name,
             cookies: nextCookies,
             updatedAt: new Date().toISOString(),
+            ...(cookieChanged ? { lastStatus: null, checkedAt: null } : {}),
           };
           await writeVault(env, items);
           return jsonResponse(request, { ok: true, cookie: sanitizeVaultItem(items[idx]) });
@@ -370,17 +384,19 @@ export default {
         }
       }
 
-      if (request.method === "POST" && path === "/api/generate") {
+      if (request.method === "POST" && path === "/api/check") {
         const body = await request.json().catch(() => ({}));
         let cookies = null;
+        let items = null;
+        let targetIdx = -1;
 
         if (body?.cookieId) {
-          const items = await readVault(env);
-          const found = items.find((x) => x.id === body.cookieId);
-          if (!found) {
+          items = await readVault(env);
+          targetIdx = items.findIndex((x) => x.id === body.cookieId);
+          if (targetIdx === -1) {
             return jsonResponse(request, { ok: false, error: "Selected cookie not found." }, 404);
           }
-          cookies = found.cookies;
+          cookies = items[targetIdx].cookies;
         } else if (body?.rawCookie) {
           const parsed = parseCookiesInput(body.rawCookie);
           if (parsed.error) {
@@ -391,8 +407,76 @@ export default {
           return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
         }
 
-        const result = await requestNetflixToken(cookies);
-        return jsonResponse(request, { ok: true, ...result });
+        const probe = await probeNetflixCookie(cookies);
+        const checkedAt = new Date().toISOString();
+        const status = probe.alive ? "alive" : "dead";
+        let updatedCookie = null;
+
+        if (items && targetIdx !== -1) {
+          items[targetIdx] = {
+            ...items[targetIdx],
+            lastStatus: status,
+            checkedAt,
+          };
+          await writeVault(env, items);
+          updatedCookie = sanitizeVaultItem(items[targetIdx]);
+        }
+
+        return jsonResponse(request, {
+          ok: true,
+          alive: probe.alive,
+          status,
+          expires: probe.expires ?? null,
+          reason: probe.reason ?? null,
+          checkedAt,
+          cookie: updatedCookie,
+        });
+      }
+
+      if (request.method === "POST" && path === "/api/generate") {
+        const body = await request.json().catch(() => ({}));
+        let cookies = null;
+        let items = null;
+        let targetIdx = -1;
+
+        if (body?.cookieId) {
+          items = await readVault(env);
+          targetIdx = items.findIndex((x) => x.id === body.cookieId);
+          if (targetIdx === -1) {
+            return jsonResponse(request, { ok: false, error: "Selected cookie not found." }, 404);
+          }
+          cookies = items[targetIdx].cookies;
+        } else if (body?.rawCookie) {
+          const parsed = parseCookiesInput(body.rawCookie);
+          if (parsed.error) {
+            return jsonResponse(request, { ok: false, error: parsed.error }, 400);
+          }
+          cookies = parsed.cookies;
+        } else {
+          return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
+        }
+
+        const probe = await probeNetflixCookie(cookies);
+        const checkedAt = new Date().toISOString();
+
+        if (items && targetIdx !== -1) {
+          items[targetIdx] = {
+            ...items[targetIdx],
+            lastStatus: probe.alive ? "alive" : "dead",
+            checkedAt,
+          };
+          await writeVault(env, items);
+        }
+
+        if (!probe.alive) {
+          return jsonResponse(
+            request,
+            { ok: false, error: "Cookie is dead or expired. Replace it and try again." },
+            400
+          );
+        }
+
+        return jsonResponse(request, { ok: true, ...probe.result });
       }
 
       return jsonResponse(request, { ok: false, error: "Not found." }, 404);
