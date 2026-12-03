@@ -1,7 +1,7 @@
 /**
- * Luminous Pink & White Spatial Stage (WebGL2) for Liquid Glass Refraction.
- * Light Mode (Default): Crisp pearl white (#FFF7FA) with soft rose-blush & white silk waves.
- * Dark Mode: Deep velvet obsidian-plum (#120D14) with luminous pink & pearl caustics.
+ * Restrained Modern Dark Backdrop (WebGL2).
+ * Dark Mode (Default): Deep obsidian-zinc (#09090B) with subtle crimson-ruby top ambient vignette.
+ * Light Mode: Crisp neutral alabaster (#F8F9FB) with soft subtle light falloff.
  */
 (() => {
   "use strict";
@@ -24,33 +24,23 @@ out vec4 outColor;
 
 void main() {
   vec2 uv = gl_FragCoord.xy / max(u_res, vec2(1.0));
-  vec2 ptr = (u_pointer - 0.5) * 0.14;
-  float t = u_time * 0.18;
+  vec2 ptr = (u_pointer - 0.5) * 0.08;
+  float t = u_time * 0.12;
 
-  vec2 c1 = vec2(0.24 + 0.07 * sin(t), 0.78 + 0.05 * cos(t * 0.8)) + ptr * 0.7;
-  vec2 c2 = vec2(0.78 + 0.06 * cos(t * 0.7), 0.24 + 0.06 * sin(t * 0.9)) - ptr * 0.5;
-  vec2 c3 = vec2(0.50 + 0.08 * sin(t * 0.5 + 1.2), 0.52 + 0.06 * cos(t * 0.6));
+  vec2 cTop = vec2(0.50 + 0.06 * sin(t), 0.92 + 0.03 * cos(t * 0.7)) + ptr * 0.5;
+  vec2 cSide = vec2(0.82 + 0.04 * cos(t * 0.6), 0.18 + 0.04 * sin(t * 0.8)) - ptr * 0.3;
 
-  float g1 = exp(-dot(uv - c1, uv - c1) * 2.5);
-  float g2 = exp(-dot(uv - c2, uv - c2) * 2.9);
-  float g3 = exp(-dot(uv - c3, uv - c3) * 2.1);
-
-  float silk = sin((uv.x * 1.15 + uv.y * 0.8) * 6.0 + sin(uv.y * 3.1 + t) * 0.65) * 0.5 + 0.5;
-  float shimmer = smoothstep(0.56, 1.0, silk);
+  float gTop = exp(-dot((uv - cTop) * vec2(1.0, 1.5), (uv - cTop) * vec2(1.0, 1.5)) * 2.8);
+  float gSide = exp(-dot(uv - cSide, uv - cSide) * 3.4);
 
   if (u_isLight > 0.5) {
-    vec3 base = mix(vec3(1.000, 0.952, 0.974), vec3(1.000, 0.988, 0.994), uv.y);
-    base = mix(base, vec3(1.000, 0.825, 0.905), g1 * 0.42);
-    base = mix(base, vec3(1.000, 0.865, 0.930), g2 * 0.36);
-    base += vec3(0.020, 0.015, 0.018) * g3;
-    base += vec3(0.015, 0.008, 0.012) * shimmer * uv.y;
+    vec3 base = mix(vec3(0.960, 0.963, 0.972), vec3(0.985, 0.986, 0.992), uv.y);
+    base += vec3(0.020, 0.004, 0.008) * gTop * 0.45;
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   } else {
-    vec3 base = mix(vec3(0.065, 0.045, 0.076), vec3(0.102, 0.064, 0.112), smoothstep(0.0, 1.0, uv.y));
-    base += vec3(0.240, 0.055, 0.145) * g1 * 0.52;
-    base += vec3(0.185, 0.045, 0.120) * g2 * 0.46;
-    base += vec3(0.095, 0.065, 0.090) * g3 * 0.40;
-    base += vec3(0.032, 0.018, 0.028) * shimmer;
+    vec3 base = mix(vec3(0.035, 0.035, 0.043), vec3(0.052, 0.052, 0.064), smoothstep(0.0, 1.0, uv.y));
+    base += vec3(0.155, 0.014, 0.032) * gTop * 0.48;
+    base += vec3(0.035, 0.035, 0.048) * gSide * 0.45;
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   }
 }`;
@@ -106,12 +96,12 @@ void main() {
     const uTime = gl.getUniformLocation(program, "u_time");
     const uIsLight = gl.getUniformLocation(program, "u_isLight");
 
-    let isLight = options.isLight !== false;
+    let isLight = Boolean(options.isLight);
     let reducedMotion = Boolean(options.reducedMotion);
-    let pointerTargetX = 0.35;
-    let pointerTargetY = 0.72;
-    let pointerX = 0.35;
-    let pointerY = 0.72;
+    let pointerTargetX = 0.5;
+    let pointerTargetY = 0.85;
+    let pointerX = 0.5;
+    let pointerY = 0.85;
     let rafId = null;
     let lastDrawTs = 0;
     const startTime = performance.now();
@@ -130,8 +120,8 @@ void main() {
     const drawFrame = (now) => {
       if (gl.isContextLost()) return;
       resize();
-      pointerX += (pointerTargetX - pointerX) * 0.06;
-      pointerY += (pointerTargetY - pointerY) * 0.06;
+      pointerX += (pointerTargetX - pointerX) * 0.05;
+      pointerY += (pointerTargetY - pointerY) * 0.05;
       const elapsed = reducedMotion ? 1.0 : (now - startTime) * 0.001;
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform2f(uPointer, pointerX, pointerY);
@@ -141,7 +131,7 @@ void main() {
     };
 
     const loop = (now) => {
-      if (now - lastDrawTs >= 32) {
+      if (now - lastDrawTs >= 40) {
         lastDrawTs = now;
         drawFrame(now);
       }

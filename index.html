@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="color-scheme" content="light dark" />
-  <meta id="theme-color-meta" name="theme-color" content="#FFF7FA" />
+  <meta name="color-scheme" content="dark light" />
+  <meta id="theme-color-meta" name="theme-color" content="#09090B" />
   <title>NFToken Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +12,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <div class="lg-stage">
@@ -247,44 +247,59 @@
 
               <div class="lg-tonal-group" data-fresnel>
                 <div class="lg-grouped-row link-row">
-                  <span class="link-tag">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" />
-                    </svg>
-                    <span>Desktop</span>
-                  </span>
-                  <input id="out-pc" class="link-input cp-mono" type="text" readonly aria-label="Desktop sign-in link" />
+                  <div class="link-device">
+                    <span class="link-icon-box" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" />
+                      </svg>
+                    </span>
+                    <div class="link-meta">
+                      <strong>Desktop Browser</strong>
+                      <span>Direct sign-in for PC &amp; Mac</span>
+                    </div>
+                  </div>
+                  <input id="out-pc" class="sr-link-input" type="text" readonly aria-label="Desktop sign-in link" />
                   <div class="link-actions">
                     <button class="lg-ghost-btn pill-xs copy-btn" type="button" data-target="out-pc">Copy</button>
-                    <a id="open-pc" class="lg-ghost-btn pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open</a>
+                    <a id="open-pc" class="lg-primary-pill pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
                   </div>
                 </div>
 
                 <div class="lg-grouped-row link-row">
-                  <span class="link-tag">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M12 18h.01" />
-                    </svg>
-                    <span>Mobile</span>
-                  </span>
-                  <input id="out-phone" class="link-input cp-mono" type="text" readonly aria-label="Mobile web sign-in link" />
+                  <div class="link-device">
+                    <span class="link-icon-box" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M12 18h.01" />
+                      </svg>
+                    </span>
+                    <div class="link-meta">
+                      <strong>Mobile Browser</strong>
+                      <span>Phone &amp; tablet web session</span>
+                    </div>
+                  </div>
+                  <input id="out-phone" class="sr-link-input" type="text" readonly aria-label="Mobile web sign-in link" />
                   <div class="link-actions">
                     <button class="lg-ghost-btn pill-xs copy-btn" type="button" data-target="out-phone">Copy</button>
-                    <a id="open-phone" class="lg-ghost-btn pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open</a>
+                    <a id="open-phone" class="lg-primary-pill pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
                   </div>
                 </div>
 
                 <div class="lg-grouped-row link-row">
-                  <span class="link-tag">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="2" y="6" width="20" height="13" rx="2" /><path d="m17 2-5 4-5-4" />
-                    </svg>
-                    <span>Smart TV</span>
-                  </span>
-                  <input id="out-tv" class="link-input cp-mono" type="text" readonly aria-label="Smart TV sign-in link" />
+                  <div class="link-device">
+                    <span class="link-icon-box" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="6" width="20" height="13" rx="2" /><path d="m17 2-5 4-5-4" />
+                      </svg>
+                    </span>
+                    <div class="link-meta">
+                      <strong>Smart TV</strong>
+                      <span>TV web sign-in link</span>
+                    </div>
+                  </div>
+                  <input id="out-tv" class="sr-link-input" type="text" readonly aria-label="Smart TV sign-in link" />
                   <div class="link-actions">
                     <button class="lg-ghost-btn pill-xs copy-btn" type="button" data-target="out-tv">Copy</button>
-                    <a id="open-tv" class="lg-ghost-btn pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open</a>
+                    <a id="open-tv" class="lg-primary-pill pill-xs" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
                   </div>
                 </div>
               </div>
@@ -453,7 +468,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=12" defer></script>
-  <script src="./app.js?v=12" defer></script>
+  <script src="./backdrop.js?v=13" defer></script>
+  <script src="./app.js?v=13" defer></script>
 </body>
 </html>

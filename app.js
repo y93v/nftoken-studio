@@ -3,7 +3,7 @@
 
   const DEFAULT_WORKER_URL = "https://nftoken-worker.ooog8c.workers.dev";
   const STORAGE_WORKER = "nf_studio_worker_url";
-  const STORAGE_THEME = "nf_studio_theme_v2";
+  const STORAGE_THEME = "nf_studio_theme_v3";
   const SESSION_PIN = "nf_studio_pin";
 
   const state = {
@@ -142,13 +142,13 @@
   }
 
   function applyTheme(theme) {
-    state.theme = theme === "dark" ? "dark" : "light";
+    state.theme = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem(STORAGE_THEME, state.theme);
     const isLight = state.theme === "light";
     els.themeIconSun.toggleAttribute("hidden", isLight);
     els.themeIconMoon.toggleAttribute("hidden", !isLight);
-    els.themeColorMeta?.setAttribute("content", isLight ? "#FFF7FA" : "#120D14");
+    els.themeColorMeta?.setAttribute("content", isLight ? "#F6F7F9" : "#09090B");
     glCtrl?.update?.({ isLight });
   }
 
@@ -426,8 +426,8 @@
     img.className = "country-flag-img";
     img.src = `https://flagcdn.com/w40/${isoLower}.png`;
     img.alt = emoji || cc;
-    img.width = 18;
-    img.height = 13;
+    img.width = 22;
+    img.height = 16;
     img.loading = "lazy";
 
     const fb = document.createElement("span");
@@ -444,29 +444,68 @@
     return wrap;
   }
 
-  function renderNameWithFlag(titleEl, item) {
-    titleEl.textContent = "";
-    const rawName = String(item?.name || "Cookie");
-    const m = rawName.match(/^(.*?\s*·\s*)([A-Za-z]{2}|[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF])(?:\s+(\d+))?$/);
+  const regionDisplayNames =
+    typeof Intl !== "undefined" && Intl.DisplayNames
+      ? new Intl.DisplayNames(["en"], { type: "region" })
+      : null;
+
+  function resolveRegionName(code) {
+    const cc = String(code || "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return "";
+    const iso = cc === "UK" ? "GB" : cc;
+    try {
+      return regionDisplayNames?.of(iso) || iso;
+    } catch {
+      return iso;
+    }
+  }
+
+  function extractAccountCountry(item) {
+    const direct = String(item?.country || "").trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(direct)) return direct;
+    const rawName = String(item?.name || "");
+    const m = rawName.match(/·\s*([A-Za-z]{2}|[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF])(?:\s+\d+)?$/);
+    if (!m) return "";
+    return m[1].length === 2 ? m[1].toUpperCase() : flagEmojiToCountryCode(m[1]);
+  }
+
+  function formatCleanAccountTitle(item) {
+    const rawName = decodeEscapesClient(String(item?.name || "Account")).trim();
+    const m = rawName.match(/^(.*?)\s*·\s*([A-Za-z]{2}|[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF])(?:\s+(\d+))?$/);
     if (m) {
-      const codeFromToken =
-        m[2].length === 2 ? m[2].toUpperCase() : flagEmojiToCountryCode(m[2]);
-      const cc = codeFromToken || String(item?.country || "").trim().toUpperCase();
-      const flagNode = createCountryFlagNode(cc);
-      if (flagNode) {
-        const prefix = m[1];
-        const suffix = m[3] ? ` ${m[3]}` : "";
-        titleEl.append(document.createTextNode(prefix), flagNode);
-        if (suffix) titleEl.append(document.createTextNode(suffix));
-        return;
-      }
+      const basePlan =
+        item?.lastStatus === "alive" && item?.plan
+          ? normalizePlanLabelClient(item.plan)
+          : normalizePlanLabelClient(m[1]) || m[1].trim();
+      return m[3] ? `${basePlan} #${m[3]}` : basePlan;
     }
-    const fallbackFlag = createCountryFlagNode(item?.country);
-    if (fallbackFlag) {
-      titleEl.append(fallbackFlag, document.createTextNode(rawName));
+    return rawName;
+  }
+
+  function formatCleanAccountSubtitle(item, cc) {
+    const region = resolveRegionName(cc);
+    if (item?.lastStatus === "dead") {
+      return region ? `${region} · Expired session` : "Expired session";
+    }
+    if (item?.hasActiveSub === false) {
+      const subNote = item?.onHold ? "Payment on hold" : "No active plan";
+      return region ? `${region} · ${subNote}` : subNote;
+    }
+    const rel = formatRelativeDate(item?.updatedAt);
+    return region ? `${region} · ${rel}` : rel;
+  }
+
+  function createAccountFlagTile(cc) {
+    const tile = document.createElement("div");
+    tile.className = "account-flag-tile";
+    const flagNode = createCountryFlagNode(cc);
+    if (flagNode) {
+      tile.appendChild(flagNode);
     } else {
-      titleEl.textContent = rawName;
+      tile.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18"/><path d="M12 3a14.5 14.5 0 0 1 0 18"/></svg>';
     }
+    return tile;
   }
 
   /* Vault & Dashboard Rendering */
@@ -494,16 +533,14 @@
 
   function formatStatusBadgeLabel(item) {
     if (item.lastStatus === "dead") return { cls: "badge-rose", text: "Dead" };
-    if (item.lastStatus !== "alive") return null;
+    if (item.lastStatus !== "alive") return { cls: "badge-neutral", text: "Unchecked" };
 
     const cleanPlan = normalizePlanLabelClient(item.plan);
     if (item.hasActiveSub === false) {
-      const reason = item.onHold ? "On Hold" : cleanPlan ? `No Sub · ${cleanPlan}` : "No Active Sub";
-      return { cls: "badge-amber", text: reason, country: item.country };
+      const reason = item.onHold ? "On Hold" : "No Sub";
+      return { cls: "badge-amber", text: reason };
     }
-    const parts = ["Alive"];
-    if (cleanPlan) parts.push(cleanPlan);
-    return { cls: "badge-emerald", text: parts.join(" · "), country: item.country };
+    return { cls: "badge-emerald", text: cleanPlan || "Active" };
   }
 
   function createStatusBadge(item) {
@@ -511,13 +548,7 @@
     if (!info) return null;
     const badge = document.createElement("span");
     badge.className = info.cls;
-    badge.append(document.createTextNode(info.text));
-    if (info.country) {
-      const flagNode = createCountryFlagNode(info.country);
-      if (flagNode) {
-        badge.append(document.createTextNode(" · "), flagNode);
-      }
-    }
+    badge.textContent = info.text;
     return badge;
   }
 
@@ -586,17 +617,41 @@
 
   function matchesCookieQuery(item, query) {
     if (!query) return true;
+    const cc = extractAccountCountry(item);
     const hay = [
       item.name,
+      formatCleanAccountTitle(item),
       item.plan,
       normalizePlanLabelClient(item.plan),
-      item.country,
-      countryCodeToFlagEmoji(item.country),
+      cc,
+      resolveRegionName(cc),
+      countryCodeToFlagEmoji(cc),
     ]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
     return hay.includes(query);
+  }
+
+  function buildAccountLeadNode(item) {
+    const cc = extractAccountCountry(item);
+    const lead = document.createElement("div");
+    lead.className = "account-lead";
+
+    const flagTile = createAccountFlagTile(cc);
+    const main = document.createElement("div");
+    main.className = "cookie-row-main";
+
+    const title = document.createElement("strong");
+    title.setAttribute("dir", "auto");
+    title.textContent = formatCleanAccountTitle(item);
+
+    const meta = document.createElement("span");
+    meta.textContent = formatCleanAccountSubtitle(item, cc);
+
+    main.append(title, meta);
+    lead.append(flagTile, main);
+    return lead;
   }
 
   function renderDashboard() {
@@ -624,17 +679,7 @@
       row.setAttribute("aria-selected", String(isSelected));
       row.setAttribute("tabindex", "0");
 
-      const main = document.createElement("div");
-      main.className = "cookie-row-main";
-
-      const title = document.createElement("strong");
-      title.setAttribute("dir", "auto");
-      renderNameWithFlag(title, item);
-
-      const meta = document.createElement("span");
-      meta.textContent = `${formatRelativeDate(item.updatedAt)} · NetflixId (${item.preview})`;
-
-      main.append(title, meta);
+      const lead = buildAccountLeadNode(item);
 
       const tail = document.createElement("div");
       tail.className = "cookie-row-tail";
@@ -654,7 +699,7 @@
         tail.appendChild(chooseBtn);
       }
 
-      row.append(main, tail);
+      row.append(lead, tail);
       const selectRow = () => {
         state.quickMode = false;
         state.selectedId = item.id;
@@ -688,14 +733,13 @@
     if (isActionStep) {
       els.dashChosenSummary.innerHTML = "";
       if (state.quickMode) {
-        els.dashActionKicker.textContent = "One-Time Session";
-        els.dashActionHeading.textContent = "Check & Generate Links";
+        els.dashActionHeading.textContent = "Quick Paste Session";
         const info = document.createElement("div");
         info.className = "cookie-row-main";
         const strong = document.createElement("strong");
-        strong.textContent = "Quick Paste Cookie";
+        strong.textContent = "One-Time Cookie";
         const span = document.createElement("span");
-        span.textContent = "Ready to verify session validity and generate links";
+        span.textContent = "Verify session validity or generate sign-in links";
         info.append(strong, span);
         els.dashChosenSummary.appendChild(info);
       } else {
@@ -706,23 +750,13 @@
           els.dashStepAction.hidden = true;
           return;
         }
-        els.dashActionKicker.textContent = "Selected Account";
-        els.dashActionHeading.textContent = "Check & Generate Links";
-
-        const info = document.createElement("div");
-        info.className = "cookie-row-main";
-        const strong = document.createElement("strong");
-        strong.setAttribute("dir", "auto");
-        renderNameWithFlag(strong, chosen);
-        const span = document.createElement("span");
-        span.textContent = `${formatRelativeDate(chosen.updatedAt)} · NetflixId (${chosen.preview})`;
-        info.append(strong, span);
-
+        els.dashActionHeading.textContent = "Account Access";
+        const lead = buildAccountLeadNode(chosen);
         const tail = document.createElement("div");
         tail.className = "cookie-row-tail";
         const badge = createStatusBadge(chosen);
         if (badge) tail.appendChild(badge);
-        els.dashChosenSummary.append(info, tail);
+        els.dashChosenSummary.append(lead, tail);
       }
     }
 
@@ -760,6 +794,11 @@
       const row = document.createElement("div");
       row.className = "lg-grouped-row";
 
+      const cc = extractAccountCountry(item);
+      const lead = document.createElement("div");
+      lead.className = "account-lead";
+      const flagTile = createAccountFlagTile(cc);
+
       const info = document.createElement("div");
       info.className = "cookie-row-main";
 
@@ -768,17 +807,17 @@
 
       const title = document.createElement("strong");
       title.setAttribute("dir", "auto");
-      renderNameWithFlag(title, item);
+      title.textContent = formatCleanAccountTitle(item);
       rowHead.appendChild(title);
 
       const badge = createStatusBadge(item);
       if (badge) rowHead.appendChild(badge);
 
       const sub = document.createElement("span");
-      sub.className = "cp-mono";
-      sub.textContent = `NetflixId (${item.preview}) · ${formatRelativeDate(item.updatedAt)}`;
+      sub.textContent = formatCleanAccountSubtitle(item, cc);
 
       info.append(rowHead, sub);
+      lead.append(flagTile, info);
 
       const actions = document.createElement("div");
       actions.className = "manage-actions";
@@ -836,7 +875,7 @@
       });
 
       actions.append(checkBtn, useBtn, editBtn, delBtn);
-      row.append(info, actions);
+      row.append(lead, actions);
       els.vaultManageList.appendChild(row);
     }
   }
@@ -1633,7 +1672,7 @@
   }
 
   async function init() {
-    const savedTheme = localStorage.getItem(STORAGE_THEME) || "light";
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     glCtrl = window.mountSpatialBackdrop?.(els.spatialCanvas, {
       isLight: savedTheme === "light",
