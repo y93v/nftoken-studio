@@ -3,7 +3,7 @@
 
   const DEFAULT_WORKER_URL = "https://nftoken-worker.ooog8c.workers.dev";
   const STORAGE_WORKER = "nf_studio_worker_url";
-  const STORAGE_THEME = "nf_studio_theme";
+  const STORAGE_THEME = "nf_studio_theme_v2";
   const SESSION_PIN = "nf_studio_pin";
 
   const state = {
@@ -132,13 +132,13 @@
   }
 
   function applyTheme(theme) {
-    state.theme = theme === "light" ? "light" : "dark";
+    state.theme = theme === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem(STORAGE_THEME, state.theme);
     const isLight = state.theme === "light";
-    els.themeIconSun.hidden = isLight;
-    els.themeIconMoon.hidden = !isLight;
-    els.themeColorMeta?.setAttribute("content", isLight ? "#F2F5FA" : "#0D0F14");
+    els.themeIconSun.toggleAttribute("hidden", isLight);
+    els.themeIconMoon.toggleAttribute("hidden", !isLight);
+    els.themeColorMeta?.setAttribute("content", isLight ? "#FFF7FA" : "#120D14");
     glCtrl?.update?.({ isLight });
   }
 
@@ -1358,7 +1358,7 @@
   }
 
   async function init() {
-    const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || "light";
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     glCtrl = window.mountSpatialBackdrop?.(els.spatialCanvas, {
       isLight: savedTheme === "light",

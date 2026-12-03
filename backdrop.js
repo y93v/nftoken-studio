@@ -1,7 +1,7 @@
 /**
- * Luminous Spatial Stage (WebGL2) for Liquid Glass Refraction.
- * Dark Mode: Deep obsidian-slate with soft sapphire-silver translucent caustics.
- * Light Mode: Pearl alabaster mist with airy crystalline light blooms.
+ * Luminous Pink & White Spatial Stage (WebGL2) for Liquid Glass Refraction.
+ * Light Mode (Default): Crisp pearl white (#FFF7FA) with soft rose-blush & white silk waves.
+ * Dark Mode: Deep velvet obsidian-plum (#120D14) with luminous pink & pearl caustics.
  */
 (() => {
   "use strict";
@@ -31,26 +31,26 @@ void main() {
   vec2 c2 = vec2(0.78 + 0.06 * cos(t * 0.7), 0.24 + 0.06 * sin(t * 0.9)) - ptr * 0.5;
   vec2 c3 = vec2(0.50 + 0.08 * sin(t * 0.5 + 1.2), 0.52 + 0.06 * cos(t * 0.6));
 
-  float g1 = exp(-dot(uv - c1, uv - c1) * 2.6);
-  float g2 = exp(-dot(uv - c2, uv - c2) * 3.0);
-  float g3 = exp(-dot(uv - c3, uv - c3) * 2.2);
+  float g1 = exp(-dot(uv - c1, uv - c1) * 2.5);
+  float g2 = exp(-dot(uv - c2, uv - c2) * 2.9);
+  float g3 = exp(-dot(uv - c3, uv - c3) * 2.1);
 
   float silk = sin((uv.x * 1.15 + uv.y * 0.8) * 6.0 + sin(uv.y * 3.1 + t) * 0.65) * 0.5 + 0.5;
-  float shimmer = smoothstep(0.58, 1.0, silk);
+  float shimmer = smoothstep(0.56, 1.0, silk);
 
   if (u_isLight > 0.5) {
-    vec3 base = mix(vec3(0.925, 0.942, 0.968), vec3(0.972, 0.978, 0.992), uv.y);
-    base += vec3(0.055, 0.075, 0.115) * g1 * 0.55;
-    base += vec3(0.045, 0.070, 0.105) * g2 * 0.45;
-    base += vec3(0.030, 0.045, 0.075) * g3 * 0.35;
-    base -= vec3(0.012, 0.010, 0.008) * shimmer * (1.0 - uv.y * 0.5);
+    vec3 base = mix(vec3(1.000, 0.952, 0.974), vec3(1.000, 0.988, 0.994), uv.y);
+    base = mix(base, vec3(1.000, 0.825, 0.905), g1 * 0.42);
+    base = mix(base, vec3(1.000, 0.865, 0.930), g2 * 0.36);
+    base += vec3(0.020, 0.015, 0.018) * g3;
+    base += vec3(0.015, 0.008, 0.012) * shimmer * uv.y;
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   } else {
-    vec3 base = mix(vec3(0.048, 0.055, 0.078), vec3(0.075, 0.086, 0.118), smoothstep(0.0, 1.0, uv.y));
-    base += vec3(0.055, 0.125, 0.240) * g1 * 0.65;
-    base += vec3(0.042, 0.095, 0.185) * g2 * 0.58;
-    base += vec3(0.048, 0.062, 0.105) * g3 * 0.50;
-    base += vec3(0.022, 0.032, 0.048) * shimmer;
+    vec3 base = mix(vec3(0.065, 0.045, 0.076), vec3(0.102, 0.064, 0.112), smoothstep(0.0, 1.0, uv.y));
+    base += vec3(0.240, 0.055, 0.145) * g1 * 0.52;
+    base += vec3(0.185, 0.045, 0.120) * g2 * 0.46;
+    base += vec3(0.095, 0.065, 0.090) * g3 * 0.40;
+    base += vec3(0.032, 0.018, 0.028) * shimmer;
     outColor = vec4(clamp(base, 0.0, 1.0), 1.0);
   }
 }`;
@@ -106,7 +106,7 @@ void main() {
     const uTime = gl.getUniformLocation(program, "u_time");
     const uIsLight = gl.getUniformLocation(program, "u_isLight");
 
-    let isLight = Boolean(options.isLight);
+    let isLight = options.isLight !== false;
     let reducedMotion = Boolean(options.reducedMotion);
     let pointerTargetX = 0.35;
     let pointerTargetY = 0.72;
