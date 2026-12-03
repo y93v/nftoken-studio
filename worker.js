@@ -1,0 +1,407 @@
+/**
+ * Cloudflare Worker backend for Netflix NFToken Studio.
+ * Bind a KV Namespace named `COOKIES_KV` in Worker Settings -> Variables & Secrets.
+ * Optional environment variable/secret: `PIN` (defaults to "2004").
+ */
+
+const NETFLIX_API_URL = "https://ios.prod.ftl.netflix.com/iosui/user/15.48";
+
+const QUERY_PARAMS = {
+  appVersion: "15.48.1",
+  config:
+    '{"gamesInTrailersEnabled":"false","isTrailersEvidenceEnabled":"false","cdsMyListSortEnabled":"true","kidsBillboardEnabled":"true","addHorizontalBoxArtToVideoSummariesEnabled":"false","skOverlayTestEnabled":"false","homeFeedTestTVMovieListsEnabled":"false","baselineOnIpadEnabled":"true","trailersVideoIdLoggingFixEnabled":"true","postPlayPreviewsEnabled":"false","bypassContextualAssetsEnabled":"false","roarEnabled":"false","useSeason1AltLabelEnabled":"false","disableCDSSearchPaginationSectionKinds":["searchVideoCarousel"],"cdsSearchHorizontalPaginationEnabled":"true","searchPreQueryGamesEnabled":"true","kidsMyListEnabled":"true","billboardEnabled":"true","useCDSGalleryEnabled":"true","contentWarningEnabled":"true","videosInPopularGamesEnabled":"true","avifFormatEnabled":"false","sharksEnabled":"true"}',
+  device_type: "NFAPPL-02-",
+  esn: "NFAPPL-02-IPHONE8=1-PXA-02026U9VV5O8AUKEAEO8PUJETCGDD4PQRI9DEB3MDLEMD0EACM4CS78LMD334MN3MQ3NMJ8SU9O9MVGS6BJCURM1PH1MUTGDPF4S4200",
+  idiom: "phone",
+  iosVersion: "15.8.5",
+  isTablet: "false",
+  languages: "en-US",
+  locale: "en-US",
+  maxDeviceWidth: "375",
+  model: "saget",
+  modelType: "IPHONE8-1",
+  odpAware: "true",
+  path: '["account","token","default"]',
+  pathFormat: "graph",
+  pixelDensity: "2.0",
+  progressive: "false",
+  responseFormat: "json",
+};
+
+const BASE_HEADERS = {
+  "User-Agent": "Argo/15.48.1 (iPhone; iOS 15.8.5; Scale/2.00)",
+  "x-netflix.request.attempt": "1",
+  "x-netflix.request.client.user.guid": "A4CS633D7VCBPE2GPK2HL4EKOE",
+  "x-netflix.context.profile-guid": "A4CS633D7VCBPE2GPK2HL4EKOE",
+  "x-netflix.request.routing": '{"path":"/nq/mobile/nqios/~15.48.0/user","control_tag":"iosui_argo"}',
+  "x-netflix.context.app-version": "15.48.1",
+  "x-netflix.argo.translated": "true",
+  "x-netflix.context.form-factor": "phone",
+  "x-netflix.context.sdk-version": "2012.4",
+  "x-netflix.client.appversion": "15.48.1",
+  "x-netflix.context.max-device-width": "375",
+  "x-netflix.context.ab-tests": "",
+  "x-netflix.tracing.cl.useractionid": "4DC655F2-9C3C-4343-8229-CA1B003C3053",
+  "x-netflix.client.type": "argo",
+  "x-netflix.client.ftl.esn":
+    "NFAPPL-02-IPHONE8=1-PXA-02026U9VV5O8AUKEAEO8PUJETCGDD4PQRI9DEB3MDLEMD0EACM4CS78LMD334MN3MQ3NMJ8SU9O9MVGS6BJCURM1PH1MUTGDPF4S4200",
+  "x-netflix.context.locales": "en-US",
+  "x-netflix.context.top-level-uuid": "90AFE39F-ADF1-4D8A-B33E-528730990FE3",
+  "x-netflix.client.iosversion": "15.8.5",
+  "accept-language": "en-US;q=1",
+  "x-netflix.argo.abtests": "",
+  "x-netflix.context.os-version": "15.8.5",
+  "x-netflix.request.client.context": '{"appState":"foreground"}',
+  "x-netflix.context.ui-flavor": "argo",
+  "x-netflix.argo.nfnsm": "9",
+  "x-netflix.context.pixel-density": "2.0",
+  "x-netflix.request.toplevel.uuid": "90AFE39F-ADF1-4D8A-B33E-528730990FE3",
+  "x-netflix.request.client.timezoneid": "Asia/Dhaka",
+};
+
+const COOKIE_KEYS = ["NetflixId", "SecureNetflixId", "nfvdid", "OptanonConsent"];
+const KV_INDEX_KEY = "vault:cookies";
+
+function corsHeaders(request) {
+  const origin = request.headers.get("Origin") || "*";
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-App-Pin",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+
+function jsonResponse(request, data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(request),
+    },
+  });
+}
+
+function parseCookiesInput(rawInput) {
+  const text = String(rawInput || "").trim();
+  if (!text) return { error: "Cookie input is empty." };
+
+  const cookies = {};
+
+  // 1. JSON format (Cookie-Editor array, {"cookies": [...]}, or {"NetflixId": "..."})
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object") {
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed.cookies)
+          ? parsed.cookies
+          : null;
+
+      if (list) {
+        for (const item of list) {
+          if (item && typeof item === "object" && COOKIE_KEYS.includes(item.name) && item.value != null) {
+            cookies[item.name] = String(item.value);
+          }
+        }
+      } else {
+        for (const key of COOKIE_KEYS) {
+          if (parsed[key] != null) cookies[key] = String(parsed[key]);
+        }
+      }
+      if (!cookies.NetflixId) return { error: "Required cookie missing: NetflixId" };
+      return { cookies };
+    }
+  } catch {
+    // Not JSON; continue to Netscape / header / raw parsing.
+  }
+
+  // 2. Netscape format (tab- or space-separated)
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    let parts = trimmed.split("\t");
+    if (parts.length < 7) parts = trimmed.split(/\s+/);
+    if (parts.length >= 7) {
+      const name = parts[5];
+      let value = parts[6];
+      if (COOKIE_KEYS.includes(name)) {
+        if (value.includes("%25")) {
+          try {
+            value = decodeURIComponent(value);
+          } catch {
+            // Keep raw value if malformed encoding.
+          }
+        }
+        cookies[name] = value;
+      }
+    }
+  }
+
+  // 3. Raw Cookie header or key=value lines
+  if (Object.keys(cookies).length === 0) {
+    for (const line of text.split(/\r?\n/)) {
+      let trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      if (trimmed.toLowerCase().startsWith("cookie:")) {
+        trimmed = trimmed.slice(7).trim();
+      }
+      for (const part of trimmed.split(";")) {
+        const eqIdx = part.indexOf("=");
+        if (eqIdx === -1) continue;
+        const name = part.slice(0, eqIdx).trim();
+        const value = part.slice(eqIdx + 1).trim();
+        if (COOKIE_KEYS.includes(name) && value) {
+          cookies[name] = value;
+        }
+      }
+    }
+  }
+
+  // 4. Raw NetflixId value fallback
+  if (Object.keys(cookies).length === 0) {
+    let single = text;
+    if (
+      single.length >= 2 &&
+      single[0] === single[single.length - 1] &&
+      (single[0] === '"' || single[0] === "'")
+    ) {
+      single = single.slice(1, -1).trim();
+    }
+    if (
+      single &&
+      !/[\r\n\t\s]/.test(single) &&
+      !single.startsWith("{") &&
+      !single.startsWith("[") &&
+      (single.length >= 20 || single.startsWith("v%3D") || single.startsWith("v="))
+    ) {
+      cookies.NetflixId = single;
+    }
+  }
+
+  if (!cookies.NetflixId) {
+    return {
+      error: "No valid NetflixId found. Paste JSON, Netscape cookies.txt, Cookie header, or raw NetflixId.",
+    };
+  }
+  return { cookies };
+}
+
+function getExpectedPin(env) {
+  return String(env?.PIN || "2004");
+}
+
+function isAuthorized(request, env) {
+  const provided = request.headers.get("X-App-Pin") || "";
+  return provided === getExpectedPin(env);
+}
+
+async function readVault(env) {
+  if (!env?.COOKIES_KV) {
+    throw new Error("KV namespace 'COOKIES_KV' is not bound to this Worker.");
+  }
+  const raw = await env.COOKIES_KV.get(KV_INDEX_KEY, "json");
+  return Array.isArray(raw) ? raw : [];
+}
+
+async function writeVault(env, items) {
+  if (!env?.COOKIES_KV) {
+    throw new Error("KV namespace 'COOKIES_KV' is not bound to this Worker.");
+  }
+  await env.COOKIES_KV.put(KV_INDEX_KEY, JSON.stringify(items));
+}
+
+function sanitizeVaultItem(item) {
+  const nid = String(item?.cookies?.NetflixId || "");
+  const preview = nid.length > 14 ? `${nid.slice(0, 8)}…${nid.slice(-4)}` : "••••";
+  return {
+    id: item.id,
+    name: item.name,
+    updatedAt: item.updatedAt,
+    preview,
+    keysCount: Object.keys(item.cookies || {}).length,
+  };
+}
+
+async function requestNetflixToken(cookies) {
+  const url = new URL(NETFLIX_API_URL);
+  for (const [key, val] of Object.entries(QUERY_PARAMS)) {
+    url.searchParams.set(key, val);
+  }
+
+  const cookieHeader = COOKIE_KEYS.filter((k) => cookies[k])
+    .map((k) => `${k}=${cookies[k]}`)
+    .join("; ");
+
+  const res = await fetch(url.toString(), {
+    method: "GET",
+    headers: {
+      ...BASE_HEADERS,
+      Cookie: cookieHeader,
+    },
+  });
+
+  if (!res.ok) {
+    const snippet = (await res.text()).slice(0, 500);
+    throw new Error(`Netflix API HTTP ${res.status}: ${snippet}`);
+  }
+
+  const data = await res.json();
+  const tokenData = data?.value?.account?.token?.default || {};
+  const token = tokenData.token;
+  if (!token) {
+    throw new Error("NFToken missing in API response. Cookie may be expired or invalid.");
+  }
+
+  return {
+    token,
+    expires: tokenData.expires ?? null,
+    loginUrl: `https://netflix.com/?nftoken=${token}`,
+    loginUrlPhone: `https://netflix.com/unsupported?nftoken=${token}`,
+    loginUrlTv: `https://netflix.com/tv8?nftoken=${token}`,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders(request) });
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    try {
+      if (request.method === "GET" && (path === "/" || path === "/api/health")) {
+        return jsonResponse(request, {
+          ok: true,
+          kvBound: Boolean(env?.COOKIES_KV),
+          service: "nftoken-worker",
+        });
+      }
+
+      if (request.method === "POST" && path === "/api/auth/verify") {
+        const body = await request.json().catch(() => ({}));
+        const pin = String(body?.pin || "");
+        if (pin !== getExpectedPin(env)) {
+          return jsonResponse(request, { ok: false, error: "Incorrect PIN." }, 401);
+        }
+        return jsonResponse(request, { ok: true, kvBound: Boolean(env?.COOKIES_KV) });
+      }
+
+      if (!isAuthorized(request, env)) {
+        return jsonResponse(request, { ok: false, error: "Unauthorized. Invalid PIN." }, 401);
+      }
+
+      if (request.method === "GET" && path === "/api/cookies") {
+        const items = await readVault(env);
+        return jsonResponse(request, {
+          ok: true,
+          cookies: items.map(sanitizeVaultItem),
+        });
+      }
+
+      if (request.method === "POST" && path === "/api/cookies") {
+        const body = await request.json().catch(() => ({}));
+        const name = String(body?.name || "").trim();
+        if (!name) {
+          return jsonResponse(request, { ok: false, error: "Please enter a name for the cookie." }, 400);
+        }
+
+        const parsed = parseCookiesInput(body?.rawCookie);
+        if (parsed.error) {
+          return jsonResponse(request, { ok: false, error: parsed.error }, 400);
+        }
+
+        const items = await readVault(env);
+        const now = new Date().toISOString();
+        const item = {
+          id: crypto.randomUUID(),
+          name,
+          cookies: parsed.cookies,
+          updatedAt: now,
+        };
+        items.unshift(item);
+        await writeVault(env, items);
+
+        return jsonResponse(request, { ok: true, cookie: sanitizeVaultItem(item) }, 201);
+      }
+
+      const cookieMatch = path.match(/^\/api\/cookies\/([^/]+)$/);
+      if (cookieMatch) {
+        const id = decodeURIComponent(cookieMatch[1]);
+        const items = await readVault(env);
+        const idx = items.findIndex((x) => x.id === id);
+        if (idx === -1) {
+          return jsonResponse(request, { ok: false, error: "Saved cookie not found." }, 404);
+        }
+
+        if (request.method === "PUT") {
+          const body = await request.json().catch(() => ({}));
+          const name = body?.name != null ? String(body.name).trim() : items[idx].name;
+          if (!name) {
+            return jsonResponse(request, { ok: false, error: "Cookie name cannot be empty." }, 400);
+          }
+
+          let nextCookies = items[idx].cookies;
+          if (body?.rawCookie && String(body.rawCookie).trim()) {
+            const parsed = parseCookiesInput(body.rawCookie);
+            if (parsed.error) {
+              return jsonResponse(request, { ok: false, error: parsed.error }, 400);
+            }
+            nextCookies = parsed.cookies;
+          }
+
+          items[idx] = {
+            ...items[idx],
+            name,
+            cookies: nextCookies,
+            updatedAt: new Date().toISOString(),
+          };
+          await writeVault(env, items);
+          return jsonResponse(request, { ok: true, cookie: sanitizeVaultItem(items[idx]) });
+        }
+
+        if (request.method === "DELETE") {
+          items.splice(idx, 1);
+          await writeVault(env, items);
+          return jsonResponse(request, { ok: true });
+        }
+      }
+
+      if (request.method === "POST" && path === "/api/generate") {
+        const body = await request.json().catch(() => ({}));
+        let cookies = null;
+
+        if (body?.cookieId) {
+          const items = await readVault(env);
+          const found = items.find((x) => x.id === body.cookieId);
+          if (!found) {
+            return jsonResponse(request, { ok: false, error: "Selected cookie not found." }, 404);
+          }
+          cookies = found.cookies;
+        } else if (body?.rawCookie) {
+          const parsed = parseCookiesInput(body.rawCookie);
+          if (parsed.error) {
+            return jsonResponse(request, { ok: false, error: parsed.error }, 400);
+          }
+          cookies = parsed.cookies;
+        } else {
+          return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
+        }
+
+        const result = await requestNetflixToken(cookies);
+        return jsonResponse(request, { ok: true, ...result });
+      }
+
+      return jsonResponse(request, { ok: false, error: "Not found." }, 404);
+    } catch (err) {
+      return jsonResponse(
+        request,
+        { ok: false, error: err instanceof Error ? err.message : "Unexpected server error." },
+        500
+      );
+    }
+  },
+};

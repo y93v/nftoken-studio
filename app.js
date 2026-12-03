@@ -1,0 +1,771 @@
+(() => {
+  "use strict";
+
+  const STORAGE_WORKER = "nf_studio_worker_url";
+  const STORAGE_THEME = "nf_studio_theme";
+  const SESSION_PIN = "nf_studio_pin";
+
+  const state = {
+    workerUrl: "",
+    pin: "",
+    vault: [],
+    activeTab: "dashboard", // "dashboard" | "vault" | "worker"
+    selectedId: null,
+    quickMode: false,
+    editingId: null,
+    deletingId: null,
+    searchQuery: "",
+    theme: "auto",
+    lastLinks: null,
+  };
+
+  const els = {
+    lockScreen: document.getElementById("lock-screen"),
+    lockCard: document.querySelector(".lock-card"),
+    lockError: document.getElementById("lock-error"),
+    pinDots: Array.from(document.querySelectorAll("#pin-dots .pin-dot")),
+    lockWorkerBtn: document.getElementById("lock-worker-btn"),
+    lockWorkerDot: document.getElementById("lock-worker-dot"),
+    lockWorkerLabel: document.getElementById("lock-worker-label"),
+    lockThemeBtn: document.getElementById("lock-theme-btn"),
+
+    appShell: document.getElementById("app-shell"),
+    brandSubtitle: document.getElementById("brand-subtitle"),
+    segButtons: Array.from(document.querySelectorAll(".seg-btn")),
+    vaultCount: document.getElementById("vault-count"),
+    workerStatusDot: document.getElementById("worker-status-dot"),
+    workerStatusText: document.getElementById("worker-status-text"),
+    statusSyncBtn: document.getElementById("status-sync-btn"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
+    lockAppBtn: document.getElementById("lock-app-btn"),
+
+    viewDashboard: document.getElementById("view-dashboard"),
+    viewVault: document.getElementById("view-vault"),
+    viewWorker: document.getElementById("view-worker"),
+
+    cookieTiles: document.getElementById("cookie-tiles"),
+    dashEmpty: document.getElementById("dash-empty"),
+    dashAddBtn: document.getElementById("dash-add-btn"),
+    emptyAddBtn: document.getElementById("empty-add-btn"),
+    quickDrawer: document.getElementById("quick-drawer"),
+    quickCookieInput: document.getElementById("quick-cookie-input"),
+    quickPasteBtn: document.getElementById("quick-paste-btn"),
+    quickSaveBtn: document.getElementById("quick-save-btn"),
+    quickClearBtn: document.getElementById("quick-clear-btn"),
+    toggleQuickBtn: document.getElementById("toggle-quick-btn"),
+    generateBtn: document.getElementById("generate-btn"),
+
+    resultsCard: document.getElementById("results-card"),
+    resultsExpiry: document.getElementById("results-expiry"),
+    outPc: document.getElementById("out-pc"),
+    outPhone: document.getElementById("out-phone"),
+    outTv: document.getElementById("out-tv"),
+    openPc: document.getElementById("open-pc"),
+    openPhone: document.getElementById("open-phone"),
+    openTv: document.getElementById("open-tv"),
+
+    vaultAddBtn: document.getElementById("vault-add-btn"),
+    vaultSearch: document.getElementById("vault-search"),
+    vaultManageList: document.getElementById("vault-manage-list"),
+
+    workerTabBadge: document.getElementById("worker-tab-badge"),
+    workerInlineForm: document.getElementById("worker-inline-form"),
+    workerInlineInput: document.getElementById("worker-inline-input"),
+    workerInlineFeedback: document.getElementById("worker-inline-feedback"),
+    workerInlineTest: document.getElementById("worker-inline-test"),
+
+    cookieDialog: document.getElementById("cookie-dialog"),
+    cookieDialogTitle: document.getElementById("cookie-dialog-title"),
+    cookieForm: document.getElementById("cookie-form"),
+    cookieNameInput: document.getElementById("cookie-name-input"),
+    cookieValueInput: document.getElementById("cookie-value-input"),
+    cookieValueHint: document.getElementById("cookie-value-hint"),
+    dialogPasteBtn: document.getElementById("dialog-paste-btn"),
+    cookieFormError: document.getElementById("cookie-form-error"),
+    cookieSaveSubmit: document.getElementById("cookie-save-submit"),
+
+    workerDialog: document.getElementById("worker-dialog"),
+    workerForm: document.getElementById("worker-form"),
+    workerUrlInput: document.getElementById("worker-url-input"),
+    workerFormFeedback: document.getElementById("worker-form-feedback"),
+    testWorkerBtn: document.getElementById("test-worker-btn"),
+
+    deleteDialog: document.getElementById("delete-dialog"),
+    deleteDialogCopy: document.getElementById("delete-dialog-copy"),
+    confirmDeleteBtn: document.getElementById("confirm-delete-btn"),
+
+    toast: document.getElementById("toast"),
+  };
+
+  let pinBuffer = "";
+  let toastTimer = null;
+
+  function normalizeWorkerUrl(raw) {
+    return String(raw || "").trim().replace(/\/+$/, "");
+  }
+
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.hidden = true;
+    }, 2600);
+  }
+
+  function applyTheme(theme) {
+    state.theme = theme;
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(STORAGE_THEME, theme);
+  }
+
+  function cycleTheme() {
+    const order = ["auto", "dark", "light"];
+    const next = order[(order.indexOf(state.theme) + 1) % order.length];
+    applyTheme(next);
+    const label = next === "auto" ? "System Auto" : next === "dark" ? "Dark" : "Light";
+    showToast(`Appearance: ${label}`);
+  }
+
+  function formatRelativeDate(isoString) {
+    if (!isoString) return "Synced";
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return "Synced";
+    const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+    if (diffSec < 60) return "Updated just now";
+    if (diffSec < 3600) return `Updated ${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `Updated ${Math.floor(diffSec / 3600)}h ago`;
+    return `Updated ${date.toLocaleDateString()}`;
+  }
+
+  function formatExpiry(expiresMs) {
+    if (!expiresMs) return "Single-use NFToken URLs";
+    const d = new Date(Number(expiresMs));
+    if (Number.isNaN(d.getTime())) return "Single-use NFToken URLs";
+    return `Expires ${d.toLocaleString()}`;
+  }
+
+  async function apiRequest(path, options = {}) {
+    if (!state.workerUrl) {
+      throw new Error("Configure your Cloudflare Worker URL first.");
+    }
+    const headers = { ...(options.headers || {}) };
+    if (state.pin) headers["X-App-Pin"] = state.pin;
+    if (options.body && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    const res = await fetch(`${state.workerUrl}${path}`, { ...options, headers });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload.ok === false) {
+      const err = new Error(payload.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return payload;
+  }
+
+  function setWorkerIndicator(online, label, kvBound = false) {
+    els.lockWorkerDot.className = `status-dot ${online ? "online" : "offline"}`;
+    els.lockWorkerLabel.textContent = label;
+    els.workerStatusDot.className = `status-dot ${online ? "online" : "offline"}`;
+    els.workerStatusText.textContent = label;
+    els.brandSubtitle.textContent = online ? "Cloud Vault Connected" : "Worker Disconnected";
+    els.workerTabBadge.textContent = online ? (kvBound ? "Connected · KV Ready" : "Connected · Bind KV") : "Offline";
+    els.workerTabBadge.className = `liquid-pill ${online && kvBound ? "is-success" : ""}`;
+  }
+
+  async function refreshWorkerHealth() {
+    if (!state.workerUrl) {
+      setWorkerIndicator(false, "No Worker");
+      return false;
+    }
+    try {
+      const res = await fetch(`${state.workerUrl}/api/health`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setWorkerIndicator(true, data.kvBound ? "Synced" : "Bind KV", Boolean(data.kvBound));
+        return true;
+      }
+    } catch {
+      // Offline handled below.
+    }
+    setWorkerIndicator(false, "Offline");
+    return false;
+  }
+
+  /* PIN Lock Screen */
+  function updatePinDots() {
+    els.pinDots.forEach((dot, idx) => dot.classList.toggle("filled", idx < pinBuffer.length));
+  }
+
+  function triggerPinError(message) {
+    els.lockError.textContent = message;
+    els.lockError.hidden = false;
+    els.lockCard.classList.remove("shake");
+    void els.lockCard.offsetWidth;
+    els.lockCard.classList.add("shake");
+    pinBuffer = "";
+    updatePinDots();
+  }
+
+  async function attemptUnlock(pinToTry) {
+    if (!state.workerUrl) {
+      triggerPinError("Configure your Cloudflare Worker URL first.");
+      return;
+    }
+    try {
+      els.lockError.hidden = true;
+      const res = await fetch(`${state.workerUrl}/api/auth/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: pinToTry }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        triggerPinError(data.error || "Incorrect PIN.");
+        return;
+      }
+      state.pin = pinToTry;
+      sessionStorage.setItem(SESSION_PIN, pinToTry);
+      pinBuffer = "";
+      updatePinDots();
+      showWorkspace();
+      await loadVault();
+    } catch {
+      triggerPinError("Could not reach Worker. Verify URL.");
+    }
+  }
+
+  function handlePinDigit(digit) {
+    if (pinBuffer.length >= 12) return;
+    pinBuffer += digit;
+    els.lockError.hidden = true;
+    updatePinDots();
+    if (pinBuffer.length === 4) {
+      attemptUnlock(pinBuffer);
+    }
+  }
+
+  function showLockScreen() {
+    state.pin = "";
+    state.vault = [];
+    state.lastLinks = null;
+    sessionStorage.removeItem(SESSION_PIN);
+    els.appShell.hidden = true;
+    els.lockScreen.hidden = false;
+    pinBuffer = "";
+    updatePinDots();
+    els.lockError.hidden = true;
+    refreshWorkerHealth();
+  }
+
+  function showWorkspace() {
+    els.lockScreen.hidden = true;
+    els.appShell.hidden = false;
+    els.workerInlineInput.value = state.workerUrl || "";
+    refreshWorkerHealth();
+    switchTab(state.activeTab);
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    els.segButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tab));
+    els.viewDashboard.hidden = tab !== "dashboard";
+    els.viewVault.hidden = tab !== "vault";
+    els.viewWorker.hidden = tab !== "worker";
+  }
+
+  /* Vault & Dashboard Rendering */
+  async function loadVault() {
+    try {
+      const data = await apiRequest("/api/cookies");
+      state.vault = Array.isArray(data.cookies) ? data.cookies : [];
+      if (state.vault.length > 0) {
+        if (!state.vault.some((c) => c.id === state.selectedId)) {
+          state.selectedId = state.vault[0].id;
+        }
+      } else {
+        state.selectedId = null;
+      }
+      renderDashboard();
+      renderVaultTab();
+    } catch (err) {
+      if (err.status === 401) {
+        showLockScreen();
+        triggerPinError("Session expired. Enter PIN again.");
+        return;
+      }
+      showToast(err.message);
+    }
+  }
+
+  function renderDashboard() {
+    els.vaultCount.textContent = String(state.vault.length);
+    els.cookieTiles.innerHTML = "";
+
+    const hasCookies = state.vault.length > 0;
+    els.cookieTiles.hidden = !hasCookies;
+    els.dashEmpty.hidden = hasCookies || state.quickMode;
+
+    for (const item of state.vault) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "cookie-tile";
+      const isSelected = !state.quickMode && state.selectedId === item.id;
+      tile.classList.toggle("selected", isSelected);
+      tile.setAttribute("role", "option");
+      tile.setAttribute("aria-selected", String(isSelected));
+
+      const name = document.createElement("span");
+      name.className = "name";
+      name.setAttribute("dir", "auto");
+      name.textContent = item.name;
+
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = formatRelativeDate(item.updatedAt);
+
+      tile.append(name, meta);
+      tile.addEventListener("click", () => {
+        state.quickMode = false;
+        state.selectedId = item.id;
+        state.lastLinks = null;
+        renderDashboard();
+      });
+      els.cookieTiles.appendChild(tile);
+    }
+
+    els.quickDrawer.hidden = !state.quickMode;
+    els.toggleQuickBtn.textContent = state.quickMode ? "Use Saved Cookie" : "Quick Paste Once";
+
+    if (state.lastLinks) {
+      els.outPc.value = state.lastLinks.loginUrl;
+      els.outPhone.value = state.lastLinks.loginUrlPhone;
+      els.outTv.value = state.lastLinks.loginUrlTv;
+      els.openPc.href = state.lastLinks.loginUrl;
+      els.openPhone.href = state.lastLinks.loginUrlPhone;
+      els.openTv.href = state.lastLinks.loginUrlTv;
+      els.resultsExpiry.textContent = formatExpiry(state.lastLinks.expires);
+      els.resultsCard.hidden = false;
+    } else {
+      els.resultsCard.hidden = true;
+    }
+  }
+
+  function renderVaultTab() {
+    const query = state.searchQuery.trim().toLowerCase();
+    const filtered = state.vault.filter((c) => c.name.toLowerCase().includes(query));
+    els.vaultManageList.innerHTML = "";
+
+    if (filtered.length === 0) {
+      const note = document.createElement("p");
+      note.className = "muted-meta";
+      note.textContent = state.vault.length === 0 ? "No saved cookies yet. Click + New Cookie to add one." : "No matching cookies.";
+      els.vaultManageList.appendChild(note);
+      return;
+    }
+
+    for (const item of filtered) {
+      const row = document.createElement("div");
+      row.className = "manage-row";
+
+      const info = document.createElement("div");
+      info.className = "manage-info";
+
+      const title = document.createElement("strong");
+      title.setAttribute("dir", "auto");
+      title.textContent = item.name;
+
+      const sub = document.createElement("span");
+      sub.textContent = `NetflixId (${item.preview}) · ${formatRelativeDate(item.updatedAt)}`;
+
+      info.append(title, sub);
+
+      const actions = document.createElement("div");
+      actions.className = "manage-actions";
+
+      const useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "mini-btn";
+      useBtn.textContent = "Use";
+      useBtn.addEventListener("click", () => {
+        state.quickMode = false;
+        state.selectedId = item.id;
+        state.lastLinks = null;
+        switchTab("dashboard");
+        renderDashboard();
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "mini-btn";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => openCookieDialog("edit", "", item.id));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "mini-btn is-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        state.deletingId = item.id;
+        els.deleteDialogCopy.textContent = `Delete "${item.name}" permanently from Cloudflare KV?`;
+        els.deleteDialog.showModal();
+      });
+
+      actions.append(useBtn, editBtn, delBtn);
+      row.append(info, actions);
+      els.vaultManageList.appendChild(row);
+    }
+  }
+
+  async function handleGenerate() {
+    let payload;
+    if (state.quickMode) {
+      const rawCookie = els.quickCookieInput.value.trim();
+      if (!rawCookie) {
+        showToast("Paste a cookie first");
+        return;
+      }
+      payload = { rawCookie };
+    } else if (state.selectedId) {
+      payload = { cookieId: state.selectedId };
+    } else {
+      showToast("Select a saved cookie or use Quick Paste Once");
+      return;
+    }
+
+    const labelSpan = els.generateBtn.querySelector("span");
+    const prevText = labelSpan.textContent;
+    els.generateBtn.disabled = true;
+    labelSpan.textContent = "Generating…";
+
+    try {
+      const result = await apiRequest("/api/generate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      state.lastLinks = result;
+      renderDashboard();
+      showToast("NFToken links generated");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      els.generateBtn.disabled = false;
+      labelSpan.textContent = prevText;
+    }
+  }
+
+  /* Dialogs */
+  function openCookieDialog(mode, prefillRaw = "", editId = null) {
+    state.editingId = mode === "edit" ? editId : null;
+    els.cookieFormError.hidden = true;
+
+    if (mode === "edit") {
+      const current = state.vault.find((c) => c.id === editId);
+      if (!current) return;
+      els.cookieDialogTitle.textContent = "Edit Saved Cookie";
+      els.cookieNameInput.value = current.name;
+      els.cookieValueInput.value = "";
+      els.cookieValueHint.textContent = "Leave cookie content blank to keep the existing stored cookie.";
+    } else {
+      els.cookieDialogTitle.textContent = "Add Saved Cookie";
+      els.cookieNameInput.value = "";
+      els.cookieValueInput.value = prefillRaw;
+      els.cookieValueHint.textContent = "Supports JSON, Netscape, Cookie header, or raw NetflixId.";
+    }
+
+    els.cookieDialog.showModal();
+    els.cookieNameInput.focus();
+  }
+
+  function openWorkerDialog() {
+    els.workerFormFeedback.hidden = true;
+    els.workerUrlInput.value = state.workerUrl || "";
+    els.workerDialog.showModal();
+    els.workerUrlInput.focus();
+  }
+
+  async function testWorkerUrl(candidate, feedbackEl) {
+    feedbackEl.hidden = false;
+    if (!candidate) {
+      feedbackEl.className = "inline-feedback is-error";
+      feedbackEl.textContent = "Enter a valid Worker URL.";
+      return;
+    }
+    feedbackEl.className = "inline-feedback";
+    feedbackEl.textContent = "Checking Worker...";
+    try {
+      const res = await fetch(`${candidate}/api/health`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        feedbackEl.className = "inline-feedback is-success";
+        feedbackEl.textContent = data.kvBound
+          ? "Connected! COOKIES_KV is bound and ready."
+          : "Worker reachable, but COOKIES_KV is not bound yet.";
+      } else {
+        throw new Error("Invalid response");
+      }
+    } catch {
+      feedbackEl.className = "inline-feedback is-error";
+      feedbackEl.textContent = "Unable to reach Worker URL.";
+    }
+  }
+
+  /* Event Bindings */
+  function bindEvents() {
+    document.addEventListener("pointermove", (e) => {
+      const target = e.target.closest("[data-specular]");
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+      target.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    });
+
+    document.querySelectorAll(".keypad .key-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const digit = btn.dataset.key;
+        const action = btn.dataset.action;
+        if (digit !== undefined) {
+          handlePinDigit(digit);
+        } else if (action === "clear") {
+          pinBuffer = "";
+          els.lockError.hidden = true;
+          updatePinDots();
+        } else if (action === "backspace") {
+          pinBuffer = pinBuffer.slice(0, -1);
+          updatePinDots();
+        }
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (els.lockScreen.hidden || els.workerDialog.open) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        handlePinDigit(e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        pinBuffer = pinBuffer.slice(0, -1);
+        updatePinDots();
+      } else if (e.key === "Escape") {
+        pinBuffer = "";
+        updatePinDots();
+      } else if (e.key === "Enter" && pinBuffer.length > 0) {
+        e.preventDefault();
+        attemptUnlock(pinBuffer);
+      }
+    });
+
+    els.lockWorkerBtn.addEventListener("click", openWorkerDialog);
+    els.lockThemeBtn.addEventListener("click", cycleTheme);
+    els.themeToggleBtn.addEventListener("click", cycleTheme);
+    els.lockAppBtn.addEventListener("click", showLockScreen);
+    els.statusSyncBtn.addEventListener("click", () => switchTab("worker"));
+
+    els.segButtons.forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    els.dashAddBtn.addEventListener("click", () => openCookieDialog("add"));
+    els.emptyAddBtn.addEventListener("click", () => openCookieDialog("add"));
+    els.vaultAddBtn.addEventListener("click", () => openCookieDialog("add"));
+
+    els.toggleQuickBtn.addEventListener("click", () => {
+      state.quickMode = !state.quickMode;
+      state.lastLinks = null;
+      renderDashboard();
+      if (state.quickMode) els.quickCookieInput.focus();
+    });
+
+    els.quickPasteBtn.addEventListener("click", async () => {
+      try {
+        els.quickCookieInput.value = await navigator.clipboard.readText();
+        showToast("Pasted from clipboard");
+      } catch {
+        showToast("Press Ctrl+V to paste");
+      }
+    });
+
+    els.quickClearBtn.addEventListener("click", () => {
+      els.quickCookieInput.value = "";
+      state.lastLinks = null;
+      renderDashboard();
+    });
+
+    els.quickSaveBtn.addEventListener("click", () => {
+      openCookieDialog("add", els.quickCookieInput.value.trim());
+    });
+
+    els.generateBtn.addEventListener("click", handleGenerate);
+
+    els.vaultSearch.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderVaultTab();
+    });
+
+    els.dialogPasteBtn.addEventListener("click", async () => {
+      try {
+        els.cookieValueInput.value = await navigator.clipboard.readText();
+      } catch {
+        showToast("Press Ctrl+V to paste");
+      }
+    });
+
+    document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById(btn.dataset.closeDialog)?.close();
+      });
+    });
+
+    els.cookieForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      els.cookieFormError.hidden = true;
+      const name = els.cookieNameInput.value.trim();
+      const rawCookie = els.cookieValueInput.value.trim();
+
+      if (!name) {
+        els.cookieFormError.textContent = "Please enter a cookie name.";
+        els.cookieFormError.hidden = false;
+        return;
+      }
+      if (!state.editingId && !rawCookie) {
+        els.cookieFormError.textContent = "Please paste the cookie value.";
+        els.cookieFormError.hidden = false;
+        return;
+      }
+
+      els.cookieSaveSubmit.disabled = true;
+      try {
+        let saved;
+        if (state.editingId) {
+          saved = await apiRequest(`/api/cookies/${encodeURIComponent(state.editingId)}`, {
+            method: "PUT",
+            body: JSON.stringify({ name, rawCookie: rawCookie || undefined }),
+          });
+        } else {
+          saved = await apiRequest("/api/cookies", {
+            method: "POST",
+            body: JSON.stringify({ name, rawCookie }),
+          });
+        }
+        els.cookieDialog.close();
+        state.quickMode = false;
+        state.selectedId = saved.cookie.id;
+        state.lastLinks = null;
+        showToast(state.editingId ? "Cookie updated" : "Cookie saved to cloud");
+        await loadVault();
+      } catch (err) {
+        els.cookieFormError.textContent = err.message;
+        els.cookieFormError.hidden = false;
+      } finally {
+        els.cookieSaveSubmit.disabled = false;
+      }
+    });
+
+    els.confirmDeleteBtn.addEventListener("click", async () => {
+      if (!state.deletingId) return;
+      els.confirmDeleteBtn.disabled = true;
+      try {
+        await apiRequest(`/api/cookies/${encodeURIComponent(state.deletingId)}`, { method: "DELETE" });
+        els.deleteDialog.close();
+        state.deletingId = null;
+        state.lastLinks = null;
+        showToast("Saved cookie deleted");
+        await loadVault();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        els.confirmDeleteBtn.disabled = false;
+      }
+    });
+
+    els.testWorkerBtn.addEventListener("click", () => {
+      testWorkerUrl(normalizeWorkerUrl(els.workerUrlInput.value), els.workerFormFeedback);
+    });
+
+    els.workerInlineTest.addEventListener("click", () => {
+      testWorkerUrl(normalizeWorkerUrl(els.workerInlineInput.value), els.workerInlineFeedback);
+    });
+
+    els.workerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const candidate = normalizeWorkerUrl(els.workerUrlInput.value);
+      if (!candidate) return;
+      state.workerUrl = candidate;
+      localStorage.setItem(STORAGE_WORKER, candidate);
+      els.workerDialog.close();
+      await refreshWorkerHealth();
+      showToast("Worker URL saved");
+    });
+
+    els.workerInlineForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const candidate = normalizeWorkerUrl(els.workerInlineInput.value);
+      if (!candidate) return;
+      state.workerUrl = candidate;
+      localStorage.setItem(STORAGE_WORKER, candidate);
+      await refreshWorkerHealth();
+      showToast("Worker URL saved");
+      await loadVault();
+    });
+
+    document.querySelectorAll(".copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const input = document.getElementById(btn.dataset.target);
+        if (!input || !input.value) return;
+        try {
+          await navigator.clipboard.writeText(input.value);
+        } catch {
+          input.select();
+          document.execCommand("copy");
+        }
+        const prev = btn.textContent;
+        btn.textContent = "Copied";
+        showToast("Link copied to clipboard");
+        setTimeout(() => {
+          btn.textContent = prev;
+        }, 1500);
+      });
+    });
+  }
+
+  async function init() {
+    applyTheme(localStorage.getItem(STORAGE_THEME) || "auto");
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramWorker = normalizeWorkerUrl(urlParams.get("worker"));
+    if (paramWorker) {
+      localStorage.setItem(STORAGE_WORKER, paramWorker);
+      urlParams.delete("worker");
+      const q = urlParams.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${q ? `?${q}` : ""}${window.location.hash}`);
+    }
+
+    state.workerUrl = normalizeWorkerUrl(localStorage.getItem(STORAGE_WORKER));
+    bindEvents();
+
+    const cachedPin = sessionStorage.getItem(SESSION_PIN);
+    if (cachedPin && state.workerUrl) {
+      try {
+        const res = await fetch(`${state.workerUrl}/api/auth/verify`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: cachedPin }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          state.pin = cachedPin;
+          showWorkspace();
+          await loadVault();
+          return;
+        }
+      } catch {
+        // Fall back to lock screen.
+      }
+    }
+
+    showLockScreen();
+  }
+
+  init();
+})();

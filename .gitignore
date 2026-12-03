@@ -1,0 +1,11 @@
+# Sensitive local cookies and generated login links (NEVER commit to public repo)
+cookies.txt
+link.txt
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS / Editor
+.DS_Store
+Thumbs.db
