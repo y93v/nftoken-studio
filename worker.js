@@ -212,9 +212,43 @@ async function writeVault(env, items) {
   await env.COOKIES_KV.put(KV_INDEX_KEY, JSON.stringify(items));
 }
 
-function sanitizeVaultItem(item) {
+function normalizeNetflixId(val) {
+  let s = String(val || "").trim();
+  if (s.includes("%")) {
+    try {
+      s = decodeURIComponent(s);
+    } catch {
+      // Keep raw if malformed.
+    }
+  }
+  return s;
+}
+
+async function hashNetflixId(val) {
+  const normalized = normalizeNetflixId(val);
+  if (!normalized) return "";
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function findDuplicateCookie(items, netflixId, excludeId = null) {
+  const targetHash = await hashNetflixId(netflixId);
+  if (!targetHash) return null;
+  for (const item of items) {
+    if (excludeId && item.id === excludeId) continue;
+    const itemHash = item.fingerprint || (await hashNetflixId(item?.cookies?.NetflixId || ""));
+    if (itemHash && itemHash === targetHash) {
+      return item;
+    }
+  }
+  return null;
+}
+
+async function sanitizeVaultItem(item) {
   const nid = String(item?.cookies?.NetflixId || "");
   const preview = nid.length > 14 ? `${nid.slice(0, 8)}…${nid.slice(-4)}` : "••••";
+  const fingerprint = item.fingerprint || (await hashNetflixId(nid));
   return {
     id: item.id,
     name: item.name,
@@ -223,6 +257,7 @@ function sanitizeVaultItem(item) {
     keysCount: Object.keys(item.cookies || {}).length,
     lastStatus: item.lastStatus || null,
     checkedAt: item.checkedAt || null,
+    fingerprint,
   };
 }
 
@@ -309,7 +344,7 @@ export default {
         const items = await readVault(env);
         return jsonResponse(request, {
           ok: true,
-          cookies: items.map(sanitizeVaultItem),
+          cookies: await Promise.all(items.map(sanitizeVaultItem)),
         });
       }
 
@@ -326,17 +361,32 @@ export default {
         }
 
         const items = await readVault(env);
+        const dup = await findDuplicateCookie(items, parsed.cookies.NetflixId);
+        if (dup) {
+          return jsonResponse(
+            request,
+            {
+              ok: false,
+              duplicate: true,
+              existingCookie: await sanitizeVaultItem(dup),
+              error: `This cookie is already saved as "${dup.name}".`,
+            },
+            409
+          );
+        }
+
         const now = new Date().toISOString();
         const item = {
           id: crypto.randomUUID(),
           name,
           cookies: parsed.cookies,
+          fingerprint: await hashNetflixId(parsed.cookies.NetflixId),
           updatedAt: now,
         };
         items.unshift(item);
         await writeVault(env, items);
 
-        return jsonResponse(request, { ok: true, cookie: sanitizeVaultItem(item) }, 201);
+        return jsonResponse(request, { ok: true, cookie: await sanitizeVaultItem(item) }, 201);
       }
 
       const cookieMatch = path.match(/^\/api\/cookies\/([^/]+)$/);
@@ -362,6 +412,19 @@ export default {
             if (parsed.error) {
               return jsonResponse(request, { ok: false, error: parsed.error }, 400);
             }
+            const dup = await findDuplicateCookie(items, parsed.cookies.NetflixId, id);
+            if (dup) {
+              return jsonResponse(
+                request,
+                {
+                  ok: false,
+                  duplicate: true,
+                  existingCookie: await sanitizeVaultItem(dup),
+                  error: `This cookie is already saved as "${dup.name}".`,
+                },
+                409
+              );
+            }
             nextCookies = parsed.cookies;
             cookieChanged = true;
           }
@@ -370,11 +433,12 @@ export default {
             ...items[idx],
             name,
             cookies: nextCookies,
+            fingerprint: await hashNetflixId(nextCookies.NetflixId),
             updatedAt: new Date().toISOString(),
             ...(cookieChanged ? { lastStatus: null, checkedAt: null } : {}),
           };
           await writeVault(env, items);
-          return jsonResponse(request, { ok: true, cookie: sanitizeVaultItem(items[idx]) });
+          return jsonResponse(request, { ok: true, cookie: await sanitizeVaultItem(items[idx]) });
         }
 
         if (request.method === "DELETE") {
@@ -419,7 +483,7 @@ export default {
             checkedAt,
           };
           await writeVault(env, items);
-          updatedCookie = sanitizeVaultItem(items[targetIdx]);
+          updatedCookie = await sanitizeVaultItem(items[targetIdx]);
         }
 
         return jsonResponse(request, {

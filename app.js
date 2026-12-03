@@ -54,6 +54,7 @@
     emptyAddBtn: document.getElementById("empty-add-btn"),
     quickDrawer: document.getElementById("quick-drawer"),
     quickCookieInput: document.getElementById("quick-cookie-input"),
+    quickDuplicateStatus: document.getElementById("quick-duplicate-status"),
     quickPasteBtn: document.getElementById("quick-paste-btn"),
     quickSaveBtn: document.getElementById("quick-save-btn"),
     quickClearBtn: document.getElementById("quick-clear-btn"),
@@ -88,6 +89,7 @@
     cookieNameInput: document.getElementById("cookie-name-input"),
     cookieValueInput: document.getElementById("cookie-value-input"),
     cookieValueHint: document.getElementById("cookie-value-hint"),
+    cookieDuplicateStatus: document.getElementById("cookie-duplicate-status"),
     dialogPasteBtn: document.getElementById("dialog-paste-btn"),
     cookieFormError: document.getElementById("cookie-form-error"),
     cookieSaveSubmit: document.getElementById("cookie-save-submit"),
@@ -654,6 +656,115 @@
     }
   }
 
+  function extractNetflixIdClient(rawInput) {
+    const text = String(rawInput || "").trim();
+    if (!text) return "";
+
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object") {
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed.cookies)
+            ? parsed.cookies
+            : null;
+        if (list) {
+          const found = list.find((x) => x && x.name === "NetflixId" && x.value != null);
+          return found ? String(found.value) : "";
+        }
+        return parsed.NetflixId != null ? String(parsed.NetflixId) : "";
+      }
+    } catch {
+      // Not JSON.
+    }
+
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      let parts = trimmed.split("\t");
+      if (parts.length < 7) parts = trimmed.split(/\s+/);
+      if (parts.length >= 7 && parts[5] === "NetflixId") {
+        let val = parts[6];
+        if (val.includes("%25")) {
+          try { val = decodeURIComponent(val); } catch {}
+        }
+        return val;
+      }
+    }
+
+    for (const line of text.split(/\r?\n/)) {
+      let trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      if (trimmed.toLowerCase().startsWith("cookie:")) trimmed = trimmed.slice(7).trim();
+      for (const part of trimmed.split(";")) {
+        const eqIdx = part.indexOf("=");
+        if (eqIdx === -1) continue;
+        if (part.slice(0, eqIdx).trim() === "NetflixId") {
+          return part.slice(eqIdx + 1).trim();
+        }
+      }
+    }
+
+    let single = text;
+    if (single.length >= 2 && single[0] === single[single.length - 1] && (single[0] === '"' || single[0] === "'")) {
+      single = single.slice(1, -1).trim();
+    }
+    if (
+      single &&
+      !/[\r\n\t\s]/.test(single) &&
+      !single.startsWith("{") &&
+      !single.startsWith("[") &&
+      (single.length >= 20 || single.startsWith("v%3D") || single.startsWith("v="))
+    ) {
+      return single;
+    }
+    return "";
+  }
+
+  async function hashNetflixIdClient(val) {
+    let s = String(val || "").trim();
+    if (!s || !window.crypto?.subtle) return "";
+    if (s.includes("%")) {
+      try { s = decodeURIComponent(s); } catch {}
+    }
+    const bytes = new TextEncoder().encode(s);
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function updateDuplicateIndicator(rawInput, statusEl, excludeId = null) {
+    if (!statusEl) return;
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) {
+      statusEl.hidden = true;
+      return;
+    }
+
+    const nid = extractNetflixIdClient(trimmed);
+    if (!nid) {
+      statusEl.className = "inline-feedback is-error";
+      statusEl.textContent = "No valid NetflixId detected in pasted text.";
+      statusEl.hidden = false;
+      return;
+    }
+
+    const hash = await hashNetflixIdClient(nid);
+    if (!hash) {
+      statusEl.hidden = true;
+      return;
+    }
+
+    const existing = state.vault.find((c) => c.id !== excludeId && c.fingerprint === hash);
+    if (existing) {
+      statusEl.className = "inline-feedback is-warning";
+      statusEl.textContent = `Already stored in vault as "${existing.name}".`;
+    } else {
+      statusEl.className = "inline-feedback is-success";
+      statusEl.textContent = "New cookie — not stored in vault yet.";
+    }
+    statusEl.hidden = false;
+  }
+
   /* Dialogs */
   function openCookieDialog(mode, prefillRaw = "", editId = null) {
     state.editingId = mode === "edit" ? editId : null;
@@ -673,6 +784,7 @@
       els.cookieValueHint.textContent = "Supports JSON, Netscape, Cookie header, or raw NetflixId.";
     }
 
+    updateDuplicateIndicator(els.cookieValueInput.value, els.cookieDuplicateStatus, state.editingId);
     els.cookieDialog.showModal();
     els.cookieNameInput.focus();
   }
@@ -778,14 +890,20 @@
     els.quickPasteBtn.addEventListener("click", async () => {
       try {
         els.quickCookieInput.value = await navigator.clipboard.readText();
+        updateDuplicateIndicator(els.quickCookieInput.value, els.quickDuplicateStatus);
         showToast("Pasted from clipboard");
       } catch {
         showToast("Press Ctrl+V to paste");
       }
     });
 
+    els.quickCookieInput.addEventListener("input", () => {
+      updateDuplicateIndicator(els.quickCookieInput.value, els.quickDuplicateStatus);
+    });
+
     els.quickClearBtn.addEventListener("click", () => {
       els.quickCookieInput.value = "";
+      els.quickDuplicateStatus.hidden = true;
       state.lastLinks = null;
       setCheckPill(null, "");
       renderDashboard();
@@ -804,9 +922,14 @@
       renderVaultTab();
     });
 
+    els.cookieValueInput.addEventListener("input", () => {
+      updateDuplicateIndicator(els.cookieValueInput.value, els.cookieDuplicateStatus, state.editingId);
+    });
+
     els.dialogPasteBtn.addEventListener("click", async () => {
       try {
         els.cookieValueInput.value = await navigator.clipboard.readText();
+        updateDuplicateIndicator(els.cookieValueInput.value, els.cookieDuplicateStatus, state.editingId);
       } catch {
         showToast("Press Ctrl+V to paste");
       }

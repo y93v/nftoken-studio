@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <title>NFToken Studio</title>
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <div class="lg-stage">
@@ -164,6 +164,7 @@
                   placeholder="Paste JSON export, Netscape cookies.txt, Cookie header, or raw NetflixId..."
                   spellcheck="false"
                 ></textarea>
+                <p id="quick-duplicate-status" class="inline-feedback" role="status" hidden></p>
               </div>
             </div>
 
@@ -321,6 +322,7 @@
           spellcheck="false"
         ></textarea>
         <span id="cookie-value-hint" class="field-hint">Supports JSON, Netscape, Cookie header, or raw NetflixId.</span>
+        <p id="cookie-duplicate-status" class="inline-feedback" role="status" hidden></p>
       </div>
 
       <p id="cookie-form-error" class="inline-feedback is-error" role="alert" hidden></p>
@@ -379,7 +381,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=4" defer></script>
-  <script src="./app.js?v=4" defer></script>
+  <script src="./backdrop.js?v=5" defer></script>
+  <script src="./app.js?v=5" defer></script>
 </body>
 </html>

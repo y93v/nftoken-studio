@@ -40,6 +40,7 @@
   --cp-accent-ink: #FFFFFF;
   --cp-accent-soft: rgba(10, 132, 255, 0.14);
   --cp-emerald: #30D158;
+  --cp-amber: #FF9F0A;
   --cp-rose: #FF453A;
 }
 
@@ -67,6 +68,7 @@
   --cp-accent-ink: #FFFFFF;
   --cp-accent-soft: rgba(0, 122, 255, 0.10);
   --cp-emerald: #248A3D;
+  --cp-amber: #C93400;
   --cp-rose: #D70015;
 }
 
@@ -976,6 +978,10 @@ textarea:focus-visible {
 
 .inline-feedback.is-success {
   color: var(--cp-emerald);
+}
+
+.inline-feedback.is-warning {
+  color: var(--cp-amber);
 }
 
 /* Dialogs */
