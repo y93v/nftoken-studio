@@ -249,23 +249,78 @@ const ACCOUNT_URL = "https://www.netflix.com/YourAccount";
 
 function decodeJsonEscaped(raw) {
   if (!raw) return "";
-  try {
-    return JSON.parse(`"${raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\\\\u/g, "\\u")}"`);
-  } catch {
-    return raw;
+  return String(raw)
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+function normalizePlanLabel(rawPlan) {
+  const clean = decodeJsonEscaped(String(rawPlan || "")).replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const isHold = /on\s*hold/i.test(clean);
+  const low = clean.toLowerCase();
+  const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama|with_ads/i.test(low);
+
+  let tier = clean;
+  if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(low)) {
+    tier = "Premium";
+  } else if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(low)) {
+    tier = hasAds ? "Standard Ads" : "Standard";
+  } else if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(low)) {
+    tier = hasAds ? "Basic Ads" : "Basic";
+  } else if (/mobile|m[oó]vil/i.test(low)) {
+    tier = "Mobile";
+  } else if (/\bfree\b|no\s*active/i.test(low)) {
+    tier = "Free";
   }
+  return isHold && !/on\s*hold/i.test(tier) ? `${tier} (On Hold)` : tier;
+}
+
+function getPlanTierRank(item) {
+  if (!item) return 99;
+  if (item.lastStatus === "dead") return 90;
+  const planStr = String(item.plan || item.name || "").toLowerCase();
+  if (item.onHold || /on\s*hold/i.test(planStr)) return 75;
+  if (item.hasActiveSub === false || /\bfree\b/i.test(planStr)) return 80;
+  const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama/i.test(planStr);
+  if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(planStr)) return 10;
+  if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(planStr)) return hasAds ? 30 : 20;
+  if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(planStr)) return hasAds ? 45 : 40;
+  if (/mobile|m[oó]vil/i.test(planStr)) return 50;
+  if (item.lastStatus === "alive") return 55;
+  return 65;
+}
+
+function compareVaultItems(a, b) {
+  const rankDiff = getPlanTierRank(a) - getPlanTierRank(b);
+  if (rankDiff !== 0) return rankDiff;
+  const aliveA = a?.lastStatus === "alive" ? 0 : 1;
+  const aliveB = b?.lastStatus === "alive" ? 0 : 1;
+  if (aliveA !== aliveB) return aliveA - aliveB;
+  return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function countryCodeToFlagEmoji(code) {
+  const cc = String(code || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(cc)) return "";
+  const fixed = cc === "UK" ? "GB" : cc;
+  return String.fromCodePoint(0x1f1e6 + fixed.charCodeAt(0) - 65, 0x1f1e6 + fixed.charCodeAt(1) - 65);
 }
 
 function formatSmartBaseName(plan, country) {
-  const cleanPlan = String(plan || "").replace(/\s+/g, " ").trim();
+  const cleanPlan = normalizePlanLabel(plan);
   const cleanCountry = String(country || "").trim().toUpperCase();
+  const flag = countryCodeToFlagEmoji(cleanCountry) || cleanCountry;
   let base = "Account";
-  if (cleanPlan && cleanCountry) {
-    base = `${cleanPlan} · ${cleanCountry}`;
+  if (cleanPlan && flag) {
+    base = `${cleanPlan} · ${flag}`;
   } else if (cleanPlan) {
     base = cleanPlan;
-  } else if (cleanCountry) {
-    base = `Account · ${cleanCountry}`;
+  } else if (flag) {
+    base = `Account · ${flag}`;
   }
   return base.slice(0, 52).trim() || "Account";
 }
@@ -340,8 +395,9 @@ async function fetchAccountDetails(cookieHeader) {
     const holdM = html.match(/"isOnHold"\s*:\s*(true|false)/);
     const statusM = html.match(/"membershipStatus"\s*:\s*"([^"]+)"/);
 
-    const plan = planM ? decodeJsonEscaped(planM[1]) : "";
-    const country = countryM ? countryM[1] : "";
+    const rawPlan = planM ? decodeJsonEscaped(planM[1]) : "";
+    const plan = normalizePlanLabel(rawPlan);
+    const country = countryM ? countryM[1].trim().toUpperCase() : "";
     const onHold = holdM ? holdM[1] === "true" : false;
     const membershipStatus = statusM ? statusM[1] : "";
 
@@ -356,7 +412,7 @@ async function fetchAccountDetails(cookieHeader) {
       plan.toLowerCase() !== "free";
 
     return {
-      plan: onHold ? (plan ? `${plan} (On Hold)` : "On Hold") : plan || membershipStatus || "Free",
+      plan: onHold ? (plan && !/on hold/i.test(plan) ? `${plan} (On Hold)` : plan || "On Hold") : plan || membershipStatus || "Free",
       country: country || null,
       onHold,
       membershipStatus: membershipStatus || null,
@@ -456,7 +512,7 @@ export default {
       }
 
       if (request.method === "GET" && path === "/api/cookies") {
-        const items = await readVault(env);
+        const items = (await readVault(env)).sort(compareVaultItems);
         return jsonResponse(request, {
           ok: true,
           cookies: await Promise.all(items.map(sanitizeVaultItem)),
@@ -464,17 +520,18 @@ export default {
       }
 
       if (request.method === "POST" && path === "/api/cookies/rename-all") {
-        const items = await readVault(env);
+        const items = (await readVault(env)).sort(compareVaultItems);
         const usedLowerNames = new Set();
         let renamedCount = 0;
 
         for (let i = 0; i < items.length; i += 1) {
           const item = items[i];
           const prevName = String(item.name || "").trim();
+          const normPlan = item.plan ? normalizePlanLabel(item.plan) : "";
           let nextName = prevName;
 
-          if (item.plan || item.country) {
-            const base = formatSmartBaseName(item.plan, item.country);
+          if (normPlan || item.country) {
+            const base = formatSmartBaseName(normPlan, item.country);
             nextName = assignUniqueFromSet(usedLowerNames, base);
           } else if (item.lastStatus === "dead") {
             nextName = assignUniqueFromSet(usedLowerNames, "Dead");
@@ -487,11 +544,12 @@ export default {
             nextName = assignUniqueFromSet(usedLowerNames, fallbackBase);
           }
 
-          if (nextName !== prevName) {
+          if (nextName !== prevName || (normPlan && normPlan !== item.plan)) {
             renamedCount += 1;
           }
           items[i] = {
             ...item,
+            plan: normPlan || item.plan || null,
             name: nextName,
           };
         }

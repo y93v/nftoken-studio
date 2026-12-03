@@ -11,6 +11,8 @@
     pin: "",
     vault: [],
     activeTab: "dashboard",
+    dashStep: "select",
+    dashSearch: "",
     selectedId: null,
     quickMode: false,
     editingId: null,
@@ -50,6 +52,13 @@
     viewVault: document.getElementById("view-vault"),
     viewWorker: document.getElementById("view-worker"),
 
+    dashStepSelect: document.getElementById("dash-step-select"),
+    dashStepAction: document.getElementById("dash-step-action"),
+    dashActionKicker: document.getElementById("dash-action-kicker"),
+    dashActionHeading: document.getElementById("dash-action-heading"),
+    dashBackBtn: document.getElementById("dash-back-btn"),
+    dashChosenSummary: document.getElementById("dash-chosen-summary"),
+    dashSearch: document.getElementById("dash-search"),
     cookieRows: document.getElementById("cookie-rows"),
     dashEmpty: document.getElementById("dash-empty"),
     dashAddBtn: document.getElementById("dash-add-btn"),
@@ -60,6 +69,7 @@
     quickPasteBtn: document.getElementById("quick-paste-btn"),
     quickSaveBtn: document.getElementById("quick-save-btn"),
     quickClearBtn: document.getElementById("quick-clear-btn"),
+    quickChooseBtn: document.getElementById("quick-choose-btn"),
     toggleQuickBtn: document.getElementById("toggle-quick-btn"),
     checkBtn: document.getElementById("check-btn"),
     checkResultPill: document.getElementById("check-result-pill"),
@@ -305,6 +315,9 @@
   }
 
   function switchTab(tab) {
+    if (tab === "dashboard" && state.activeTab === "dashboard" && state.dashStep === "action") {
+      state.dashStep = "select";
+    }
     state.activeTab = tab;
     els.segButtons.forEach((btn) => {
       const isAct = btn.dataset.tab === tab;
@@ -314,7 +327,146 @@
     els.viewDashboard.hidden = tab !== "dashboard";
     els.viewVault.hidden = tab !== "vault";
     els.viewWorker.hidden = tab !== "worker";
+    if (tab === "dashboard") renderDashboard();
     requestAnimationFrame(positionSegLens);
+  }
+
+  function enterActionStep() {
+    state.dashStep = "action";
+    state.lastLinks = null;
+    setCheckPill(null, "");
+    renderDashboard();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function decodeEscapesClient(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+
+  function normalizePlanLabelClient(rawPlan) {
+    const clean = decodeEscapesClient(rawPlan).replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const isHold = /on\s*hold/i.test(clean);
+    const low = clean.toLowerCase();
+    const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama|with_ads/i.test(low);
+    let tier = clean;
+    if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(low)) {
+      tier = "Premium";
+    } else if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(low)) {
+      tier = hasAds ? "Standard Ads" : "Standard";
+    } else if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(low)) {
+      tier = hasAds ? "Basic Ads" : "Basic";
+    } else if (/mobile|m[oó]vil/i.test(low)) {
+      tier = "Mobile";
+    } else if (/\bfree\b|no\s*active/i.test(low)) {
+      tier = "Free";
+    }
+    return isHold && !/on\s*hold/i.test(tier) ? `${tier} (On Hold)` : tier;
+  }
+
+  function getPlanTierRank(item) {
+    if (!item) return 99;
+    if (item.lastStatus === "dead") return 90;
+    const planStr = String(item.plan || item.name || "").toLowerCase();
+    if (item.onHold || /on\s*hold/i.test(planStr)) return 75;
+    if (item.hasActiveSub === false || /\bfree\b/i.test(planStr)) return 80;
+    const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama/i.test(planStr);
+    if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(planStr)) return 10;
+    if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(planStr)) return hasAds ? 30 : 20;
+    if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(planStr)) return hasAds ? 45 : 40;
+    if (/mobile|m[oó]vil/i.test(planStr)) return 50;
+    if (item.lastStatus === "alive") return 55;
+    return 65;
+  }
+
+  function compareCookiesByRank(a, b) {
+    const rankDiff = getPlanTierRank(a) - getPlanTierRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    const aliveA = a?.lastStatus === "alive" ? 0 : 1;
+    const aliveB = b?.lastStatus === "alive" ? 0 : 1;
+    if (aliveA !== aliveB) return aliveA - aliveB;
+    return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  }
+
+  function countryCodeToFlagEmoji(code) {
+    const cc = String(code || "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return "";
+    const fixed = cc === "UK" ? "GB" : cc;
+    return String.fromCodePoint(0x1f1e6 + fixed.charCodeAt(0) - 65, 0x1f1e6 + fixed.charCodeAt(1) - 65);
+  }
+
+  function flagEmojiToCountryCode(flagStr) {
+    const pts = Array.from(String(flagStr || "").trim());
+    if (pts.length !== 2) return "";
+    const c1 = pts[0].codePointAt(0);
+    const c2 = pts[1].codePointAt(0);
+    if (c1 >= 0x1f1e6 && c1 <= 0x1f1ff && c2 >= 0x1f1e6 && c2 <= 0x1f1ff) {
+      return String.fromCharCode(65 + (c1 - 0x1f1e6), 65 + (c2 - 0x1f1e6));
+    }
+    return "";
+  }
+
+  function createCountryFlagNode(rawCode) {
+    const cc = String(rawCode || "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return null;
+    const isoLower = (cc === "UK" ? "GB" : cc).toLowerCase();
+    const emoji = countryCodeToFlagEmoji(cc);
+
+    const wrap = document.createElement("span");
+    wrap.className = "country-flag";
+    wrap.title = cc;
+
+    const img = document.createElement("img");
+    img.className = "country-flag-img";
+    img.src = `https://flagcdn.com/w40/${isoLower}.png`;
+    img.alt = emoji || cc;
+    img.width = 18;
+    img.height = 13;
+    img.loading = "lazy";
+
+    const fb = document.createElement("span");
+    fb.className = "country-flag-fallback";
+    fb.textContent = emoji || cc;
+    fb.toggleAttribute("hidden", true);
+
+    img.addEventListener("error", () => {
+      img.toggleAttribute("hidden", true);
+      fb.toggleAttribute("hidden", false);
+    });
+
+    wrap.append(img, fb);
+    return wrap;
+  }
+
+  function renderNameWithFlag(titleEl, item) {
+    titleEl.textContent = "";
+    const rawName = String(item?.name || "Cookie");
+    const m = rawName.match(/^(.*?\s*·\s*)([A-Za-z]{2}|[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF])(?:\s+(\d+))?$/);
+    if (m) {
+      const codeFromToken =
+        m[2].length === 2 ? m[2].toUpperCase() : flagEmojiToCountryCode(m[2]);
+      const cc = codeFromToken || String(item?.country || "").trim().toUpperCase();
+      const flagNode = createCountryFlagNode(cc);
+      if (flagNode) {
+        const prefix = m[1];
+        const suffix = m[3] ? ` ${m[3]}` : "";
+        titleEl.append(document.createTextNode(prefix), flagNode);
+        if (suffix) titleEl.append(document.createTextNode(suffix));
+        return;
+      }
+    }
+    const fallbackFlag = createCountryFlagNode(item?.country);
+    if (fallbackFlag) {
+      titleEl.append(fallbackFlag, document.createTextNode(rawName));
+    } else {
+      titleEl.textContent = rawName;
+    }
   }
 
   /* Vault & Dashboard Rendering */
@@ -322,12 +474,10 @@
     try {
       const data = await apiRequest("/api/cookies");
       state.vault = Array.isArray(data.cookies) ? data.cookies : [];
-      if (state.vault.length > 0) {
-        if (!state.vault.some((c) => c.id === state.selectedId)) {
-          state.selectedId = state.vault[0].id;
-        }
-      } else {
+      state.vault.sort(compareCookiesByRank);
+      if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
         state.selectedId = null;
+        if (!state.quickMode) state.dashStep = "select";
       }
       renderDashboard();
       renderVaultTab();
@@ -346,14 +496,14 @@
     if (item.lastStatus === "dead") return { cls: "badge-rose", text: "Dead" };
     if (item.lastStatus !== "alive") return null;
 
+    const cleanPlan = normalizePlanLabelClient(item.plan);
     if (item.hasActiveSub === false) {
-      const reason = item.onHold ? "On Hold" : item.plan ? `No Sub · ${item.plan}` : "No Active Sub";
-      return { cls: "badge-amber", text: reason };
+      const reason = item.onHold ? "On Hold" : cleanPlan ? `No Sub · ${cleanPlan}` : "No Active Sub";
+      return { cls: "badge-amber", text: reason, country: item.country };
     }
     const parts = ["Alive"];
-    if (item.plan) parts.push(item.plan);
-    if (item.country) parts.push(item.country);
-    return { cls: "badge-emerald", text: parts.join(" · ") };
+    if (cleanPlan) parts.push(cleanPlan);
+    return { cls: "badge-emerald", text: parts.join(" · "), country: item.country };
   }
 
   function createStatusBadge(item) {
@@ -361,7 +511,13 @@
     if (!info) return null;
     const badge = document.createElement("span");
     badge.className = info.cls;
-    badge.textContent = info.text;
+    badge.append(document.createTextNode(info.text));
+    if (info.country) {
+      const flagNode = createCountryFlagNode(info.country);
+      if (flagNode) {
+        badge.append(document.createTextNode(" · "), flagNode);
+      }
+    }
     return badge;
   }
 
@@ -380,9 +536,10 @@
       hasActiveSub: res.hasActiveSub !== undefined ? res.hasActiveSub : prev.hasActiveSub,
       onHold: res.onHold !== undefined ? Boolean(res.onHold) : prev.onHold,
     };
+    state.vault.sort(compareCookiesByRank);
   }
 
-  function setCheckPill(status, text) {
+  function setCheckPill(status, text, countryCode = "") {
     if (!status) {
       els.checkResultPill.hidden = true;
       return;
@@ -395,7 +552,14 @@
           : status === "dead"
             ? "badge-rose"
             : "badge-neutral";
-    els.checkResultPill.textContent = text;
+    els.checkResultPill.textContent = "";
+    els.checkResultPill.append(document.createTextNode(text));
+    if (countryCode) {
+      const flagNode = createCountryFlagNode(countryCode);
+      if (flagNode) {
+        els.checkResultPill.append(document.createTextNode(" · "), flagNode);
+      }
+    }
     els.checkResultPill.hidden = false;
   }
 
@@ -420,29 +584,52 @@
     }
   }
 
+  function matchesCookieQuery(item, query) {
+    if (!query) return true;
+    const hay = [
+      item.name,
+      item.plan,
+      normalizePlanLabelClient(item.plan),
+      item.country,
+      countryCodeToFlagEmoji(item.country),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(query);
+  }
+
   function renderDashboard() {
     els.vaultCount.textContent = String(state.vault.length);
+
+    const isActionStep = state.dashStep === "action";
+    els.dashStepSelect.hidden = isActionStep;
+    els.dashStepAction.hidden = !isActionStep;
+
+    const sortedAll = [...state.vault].sort(compareCookiesByRank);
+    const dashQuery = state.dashSearch.trim().toLowerCase();
+    const filtered = sortedAll.filter((c) => matchesCookieQuery(c, dashQuery));
+
     els.cookieRows.innerHTML = "";
-
-    const hasCookies = state.vault.length > 0;
+    const hasCookies = filtered.length > 0;
     els.cookieRows.hidden = !hasCookies;
-    els.dashEmpty.hidden = hasCookies || state.quickMode;
+    els.dashEmpty.hidden = state.vault.length > 0 || state.quickMode;
 
-    for (const item of state.vault) {
-      const row = document.createElement("button");
-      row.type = "button";
+    for (const item of filtered) {
+      const row = document.createElement("div");
       row.className = "lg-flat-row";
       const isSelected = !state.quickMode && state.selectedId === item.id;
       row.classList.toggle("is-selected", isSelected);
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(isSelected));
+      row.setAttribute("tabindex", "0");
 
       const main = document.createElement("div");
       main.className = "cookie-row-main";
 
       const title = document.createElement("strong");
       title.setAttribute("dir", "auto");
-      title.textContent = item.name;
+      renderNameWithFlag(title, item);
 
       const meta = document.createElement("span");
       meta.textContent = `${formatRelativeDate(item.updatedAt)} · NetflixId (${item.preview})`;
@@ -455,25 +642,89 @@
       const badge = createStatusBadge(item);
       if (badge) tail.appendChild(badge);
 
-      const check = document.createElement("span");
-      check.className = "row-check";
-      check.innerHTML =
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-      tail.appendChild(check);
+      if (isSelected) {
+        const chooseBtn = document.createElement("button");
+        chooseBtn.type = "button";
+        chooseBtn.className = "lg-primary-pill dash-choose-btn";
+        chooseBtn.textContent = "Choose →";
+        chooseBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          enterActionStep();
+        });
+        tail.appendChild(chooseBtn);
+      }
 
       row.append(main, tail);
-      row.addEventListener("click", () => {
+      const selectRow = () => {
         state.quickMode = false;
         state.selectedId = item.id;
         state.lastLinks = null;
         setCheckPill(null, "");
         renderDashboard();
+      };
+      row.addEventListener("click", selectRow);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectRow();
+        }
       });
       els.cookieRows.appendChild(row);
     }
 
+    if (els.dashEmpty.hidden && state.vault.length > 0 && filtered.length === 0) {
+      const noMatch = document.createElement("div");
+      noMatch.className = "empty-row";
+      const p = document.createElement("p");
+      p.textContent = "No matching cookies.";
+      noMatch.appendChild(p);
+      els.cookieRows.hidden = false;
+      els.cookieRows.appendChild(noMatch);
+    }
+
     els.quickDrawer.hidden = !state.quickMode;
     els.toggleQuickBtn.setAttribute("aria-checked", String(state.quickMode));
+
+    if (isActionStep) {
+      els.dashChosenSummary.innerHTML = "";
+      if (state.quickMode) {
+        els.dashActionKicker.textContent = "One-Time Session";
+        els.dashActionHeading.textContent = "Check & Generate Links";
+        const info = document.createElement("div");
+        info.className = "cookie-row-main";
+        const strong = document.createElement("strong");
+        strong.textContent = "Quick Paste Cookie";
+        const span = document.createElement("span");
+        span.textContent = "Ready to verify session validity and generate links";
+        info.append(strong, span);
+        els.dashChosenSummary.appendChild(info);
+      } else {
+        const chosen = state.vault.find((c) => c.id === state.selectedId);
+        if (!chosen) {
+          state.dashStep = "select";
+          els.dashStepSelect.hidden = false;
+          els.dashStepAction.hidden = true;
+          return;
+        }
+        els.dashActionKicker.textContent = "Selected Account";
+        els.dashActionHeading.textContent = "Check & Generate Links";
+
+        const info = document.createElement("div");
+        info.className = "cookie-row-main";
+        const strong = document.createElement("strong");
+        strong.setAttribute("dir", "auto");
+        renderNameWithFlag(strong, chosen);
+        const span = document.createElement("span");
+        span.textContent = `${formatRelativeDate(chosen.updatedAt)} · NetflixId (${chosen.preview})`;
+        info.append(strong, span);
+
+        const tail = document.createElement("div");
+        tail.className = "cookie-row-tail";
+        const badge = createStatusBadge(chosen);
+        if (badge) tail.appendChild(badge);
+        els.dashChosenSummary.append(info, tail);
+      }
+    }
 
     if (state.lastLinks) {
       els.outPc.value = state.lastLinks.loginUrl;
@@ -491,9 +742,8 @@
 
   function renderVaultTab() {
     const query = state.searchQuery.trim().toLowerCase();
-    const filtered = state.vault.filter((c) =>
-      [c.name, c.plan, c.country].filter(Boolean).join(" ").toLowerCase().includes(query)
-    );
+    const sorted = [...state.vault].sort(compareCookiesByRank);
+    const filtered = sorted.filter((c) => matchesCookieQuery(c, query));
     els.vaultManageList.innerHTML = "";
 
     if (filtered.length === 0) {
@@ -518,7 +768,7 @@
 
       const title = document.createElement("strong");
       title.setAttribute("dir", "auto");
-      title.textContent = item.name;
+      renderNameWithFlag(title, item);
       rowHead.appendChild(title);
 
       const badge = createStatusBadge(item);
@@ -564,8 +814,9 @@
         state.selectedId = item.id;
         state.lastLinks = null;
         setCheckPill(null, "");
+        state.dashStep = "action";
         switchTab("dashboard");
-        renderDashboard();
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
 
       const editBtn = document.createElement("button");
@@ -627,15 +878,17 @@
         setCheckPill("dead", "Cookie Dead · Expired or Invalid");
         showToast("Cookie is dead or expired");
       } else if (res.hasActiveSub === false) {
-        const detail = res.onHold ? "On Hold" : res.plan || "No Active Plan";
-        setCheckPill("warn", `No Active Sub · ${detail}`);
+        const cleanPlan = normalizePlanLabelClient(res.plan);
+        const detail = res.onHold ? "On Hold" : cleanPlan || "No Active Plan";
+        setCheckPill("warn", `No Active Sub · ${detail}`, res.country);
         showToast(`Cookie has no active plan (${detail})`);
       } else {
         const parts = ["Cookie Alive"];
-        if (res.plan) parts.push(res.plan);
-        if (res.country) parts.push(res.country);
-        setCheckPill("alive", parts.join(" · "));
-        showToast(parts.join(" · "));
+        const cleanPlan = normalizePlanLabelClient(res.plan);
+        if (cleanPlan) parts.push(cleanPlan);
+        setCheckPill("alive", parts.join(" · "), res.country);
+        const flagTxt = countryCodeToFlagEmoji(res.country);
+        showToast(flagTxt ? `${parts.join(" · ")} · ${flagTxt}` : parts.join(" · "));
       }
     } catch (err) {
       setCheckPill("dead", err.message);
@@ -780,7 +1033,8 @@
         showToast(`Removed ${targets.length} inactive cookie(s)`);
       }
       if (!state.vault.some((c) => c.id === state.selectedId)) {
-        state.selectedId = state.vault[0]?.id || null;
+        state.selectedId = null;
+        if (!state.quickMode) state.dashStep = "select";
       }
       state.lastLinks = null;
       renderDashboard();
@@ -794,11 +1048,12 @@
   }
 
   function formatSmartBaseClient(plan, country) {
-    const p = String(plan || "").replace(/\s+/g, " ").trim();
+    const p = normalizePlanLabelClient(plan);
     const c = String(country || "").trim().toUpperCase();
-    if (p && c) return `${p} · ${c}`;
+    const flag = countryCodeToFlagEmoji(c) || c;
+    if (p && flag) return `${p} · ${flag}`;
     if (p) return p;
-    if (c) return `Account · ${c}`;
+    if (flag) return `Account · ${flag}`;
     return "Account";
   }
 
@@ -1193,6 +1448,25 @@
       openCookieDialog("add", els.quickCookieInput.value.trim());
     });
 
+    els.quickChooseBtn?.addEventListener("click", () => {
+      if (!els.quickCookieInput.value.trim()) {
+        showToast("Paste a cookie first");
+        return;
+      }
+      state.quickMode = true;
+      enterActionStep();
+    });
+
+    els.dashBackBtn?.addEventListener("click", () => {
+      state.dashStep = "select";
+      renderDashboard();
+    });
+
+    els.dashSearch?.addEventListener("input", (e) => {
+      state.dashSearch = e.target.value;
+      renderDashboard();
+    });
+
     els.checkBtn.addEventListener("click", handleCheckActive);
     els.vaultImportBtn.addEventListener("click", () => els.vaultImportInput.click());
     els.vaultImportInput.addEventListener("change", (e) => {
@@ -1278,6 +1552,7 @@
         els.cookieDialog.close();
         state.quickMode = false;
         state.selectedId = saved.cookie.id;
+        state.dashStep = "select";
         state.lastLinks = null;
         showToast(state.editingId ? "Cookie updated" : `Saved as "${saved.cookie.name}"`);
         await loadVault();

@@ -12,7 +12,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <div class="lg-stage">
@@ -127,83 +127,115 @@
         <main class="workspace-main">
           <!-- TAB 1: DASHBOARD -->
           <section id="view-dashboard" class="section-stack">
-            <div class="section-header">
-              <div>
-                <span class="section-kicker">Cloudflare KV</span>
-                <h2 class="cp-display">Saved Vault</h2>
-                <p class="section-sub">Select a stored cookie or toggle Quick Paste for a one-time link</p>
-              </div>
-              <button id="dash-add-btn" class="lg-ghost-btn pill-sm" type="button">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                  <path d="M12 5v14" /><path d="M5 12h14" />
-                </svg>
-                <span>Add Cookie</span>
-              </button>
-            </div>
-
-            <!-- Translucent Liquid Glass Vault Group -->
-            <div class="lg-tonal-group" data-fresnel>
-              <div id="cookie-rows" class="lg-flat-list" role="listbox" aria-label="Saved cookies"></div>
-
-              <div id="dash-empty" class="empty-row" hidden>
-                <p>No saved cookies yet. Add one to sync across all your devices.</p>
-                <button id="empty-add-btn" class="lg-ghost-btn pill-sm" type="button">Add Cookie</button>
-              </div>
-
-              <!-- Quick Paste Toggle Row -->
-              <div class="lg-grouped-row quick-toggle-row">
-                <div class="row-copy">
-                  <strong>Quick Paste Once</strong>
-                  <span>Check or generate links without saving to Cloudflare KV</span>
+            <!-- STEP 1: ACCOUNTS LIST -->
+            <div id="dash-step-select" class="section-stack">
+              <div class="section-header">
+                <div>
+                  <span class="section-kicker">Cloudflare KV</span>
+                  <h2 class="cp-display">Saved Vault</h2>
+                  <p class="section-sub">Sorted best plan first · Tap an account to choose</p>
                 </div>
-                <button id="toggle-quick-btn" class="lg-switch" type="button" role="switch" aria-checked="false" aria-label="Quick Paste Once">
-                  <span class="lg-switch-thumb"></span>
+                <button id="dash-add-btn" class="lg-ghost-btn pill-sm" type="button">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <path d="M12 5v14" /><path d="M5 12h14" />
+                  </svg>
+                  <span>Add Cookie</span>
                 </button>
               </div>
 
-              <!-- Quick Paste Drawer -->
-              <div id="quick-drawer" class="quick-drawer" hidden>
-                <div class="drawer-head">
-                  <label for="quick-cookie-input">Cookie Payload</label>
-                  <div class="drawer-tools">
-                    <button id="quick-paste-btn" class="lg-ghost-btn pill-xs" type="button">Paste</button>
-                    <button id="quick-save-btn" class="lg-ghost-btn pill-xs" type="button">Save to Vault</button>
-                    <button id="quick-clear-btn" class="lg-ghost-btn pill-xs" type="button">Clear</button>
+              <!-- Translucent Liquid Glass Vault Group -->
+              <div class="lg-tonal-group" data-fresnel>
+                <div class="search-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input id="dash-search" type="search" placeholder="Search by plan, country, or name..." autocomplete="off" />
+                </div>
+                <div class="lg-hairline"></div>
+                <div id="cookie-rows" class="lg-flat-list" role="listbox" aria-label="Saved cookies"></div>
+
+                <div id="dash-empty" class="empty-row" hidden>
+                  <p>No saved cookies yet. Add one to sync across all your devices.</p>
+                  <button id="empty-add-btn" class="lg-ghost-btn pill-sm" type="button">Add Cookie</button>
+                </div>
+
+                <!-- Quick Paste Toggle Row -->
+                <div class="lg-grouped-row quick-toggle-row">
+                  <div class="row-copy">
+                    <strong>Quick Paste Once</strong>
+                    <span>Check or generate links without saving to Cloudflare KV</span>
+                  </div>
+                  <button id="toggle-quick-btn" class="lg-switch" type="button" role="switch" aria-checked="false" aria-label="Quick Paste Once">
+                    <span class="lg-switch-thumb"></span>
+                  </button>
+                </div>
+
+                <!-- Quick Paste Drawer -->
+                <div id="quick-drawer" class="quick-drawer" hidden>
+                  <div class="drawer-head">
+                    <label for="quick-cookie-input">Cookie Payload</label>
+                    <div class="drawer-tools">
+                      <button id="quick-paste-btn" class="lg-ghost-btn pill-xs" type="button">Paste</button>
+                      <button id="quick-save-btn" class="lg-ghost-btn pill-xs" type="button">Save to Vault</button>
+                      <button id="quick-clear-btn" class="lg-ghost-btn pill-xs" type="button">Clear</button>
+                    </div>
+                  </div>
+                  <textarea
+                    id="quick-cookie-input"
+                    class="tonal-textarea cp-mono"
+                    rows="4"
+                    placeholder="Paste JSON export, Netscape cookies.txt, Cookie header, or raw NetflixId..."
+                    spellcheck="false"
+                  ></textarea>
+                  <p id="quick-duplicate-status" class="inline-feedback" role="status" hidden></p>
+                  <div class="drawer-foot">
+                    <button id="quick-choose-btn" class="lg-primary-pill pill-sm-cta" type="button">Choose &amp; Continue &rarr;</button>
                   </div>
                 </div>
-                <textarea
-                  id="quick-cookie-input"
-                  class="tonal-textarea cp-mono"
-                  rows="4"
-                  placeholder="Paste JSON export, Netscape cookies.txt, Cookie header, or raw NetflixId..."
-                  spellcheck="false"
-                ></textarea>
-                <p id="quick-duplicate-status" class="inline-feedback" role="status" hidden></p>
               </div>
             </div>
 
-            <div class="cta-bar">
-              <div class="cta-status">
-                <span id="check-result-pill" class="badge-neutral" hidden></span>
-              </div>
-              <div class="cta-actions">
-                <button id="check-btn" class="lg-ghost-btn pill-check" type="button">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+            <!-- STEP 2: VERIFY & GENERATE LINKS -->
+            <div id="dash-step-action" class="section-stack" hidden>
+              <div class="section-header dash-action-header">
+                <div class="dash-action-titles">
+                  <span id="dash-action-kicker" class="section-kicker">Selected Account</span>
+                  <h2 id="dash-action-heading" class="cp-display">Check &amp; Generate Links</h2>
+                </div>
+                <button id="dash-back-btn" class="lg-ghost-btn pill-sm" type="button">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m15 18-6-6 6-6" />
                   </svg>
-                  <span>Check Alive</span>
-                </button>
-                <button id="generate-btn" class="lg-primary-pill" type="button">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" />
-                  </svg>
-                  <span>Generate Token Links</span>
+                  <span>Back to Accounts</span>
                 </button>
               </div>
-            </div>
 
-            <!-- Generated Links Output -->
-            <div id="results-card" class="results-section" aria-live="polite" hidden>
+              <div id="dash-chosen-card" class="lg-tonal-group" data-fresnel>
+                <div id="dash-chosen-summary" class="lg-grouped-row chosen-summary-row"></div>
+              </div>
+
+              <div class="cta-bar">
+                <div class="cta-status">
+                  <span id="check-result-pill" class="badge-neutral" hidden></span>
+                </div>
+                <div class="cta-actions">
+                  <button id="check-btn" class="lg-ghost-btn pill-check" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                    </svg>
+                    <span>Check Alive</span>
+                  </button>
+                  <button id="generate-btn" class="lg-primary-pill" type="button">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z" />
+                    </svg>
+                    <span>Generate Token Links</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Generated Links Output -->
+              <div id="results-card" class="results-section" aria-live="polite" hidden>
               <div class="section-header">
                 <div>
                   <span class="section-kicker">Single-Use Auth</span>
@@ -256,6 +288,7 @@
                   </div>
                 </div>
               </div>
+            </div>
             </div>
           </section>
 
@@ -420,7 +453,7 @@
   <!-- Floating Liquid Glass Toast -->
   <div id="toast" class="lg-floating-chrome toast" data-fresnel role="status" aria-live="polite" hidden></div>
 
-  <script src="./backdrop.js?v=11" defer></script>
-  <script src="./app.js?v=11" defer></script>
+  <script src="./backdrop.js?v=12" defer></script>
+  <script src="./app.js?v=12" defer></script>
 </body>
 </html>

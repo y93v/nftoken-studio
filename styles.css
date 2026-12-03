@@ -819,12 +819,69 @@ a:focus-visible {
 }
 
 .cookie-row-main strong {
-  display: block;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
   font-size: 13.5px;
   font-weight: 620;
   text-align: left;
   unicode-bidi: plaintext;
   overflow-wrap: anywhere;
+}
+
+.country-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.country-flag-img {
+  display: block;
+  width: 18px;
+  height: 13px;
+  object-fit: cover;
+  border-radius: 3.5px;
+  box-shadow: 0 0 0 0.6px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="dark"] .country-flag-img {
+  box-shadow: 0 0 0 0.6px rgba(255, 255, 255, 0.24), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.country-flag-fallback {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.dash-choose-btn {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12px;
+  animation: fade-rise 0.18s var(--cp-spring);
+}
+
+.drawer-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.dash-action-header {
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
+.dash-action-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.chosen-summary-row {
+  padding: 15px 18px;
 }
 
 .cookie-row-main span {
@@ -1431,6 +1488,28 @@ a:focus-visible {
   .lg-flat-row {
     padding: 14px 15px;
     align-items: center;
+  }
+
+  .lg-flat-row.is-selected {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .lg-flat-row.is-selected .cookie-row-tail {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dash-choose-btn {
+    height: 36px;
+    padding: 0 16px;
+    font-size: 12.5px;
+  }
+
+  .dash-action-header {
+    flex-direction: column-reverse;
+    align-items: flex-start;
   }
 
   .manage-actions {
