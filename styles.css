@@ -131,8 +131,10 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+}
+
+html {
+  overflow-x: clip;
 }
 
 button,
@@ -142,6 +144,14 @@ a {
   font-family: inherit;
   font-feature-settings: inherit;
   color: inherit;
+}
+
+.key-btn,
+.lg-ghost-btn,
+.lg-primary-pill,
+.lg-danger-pill,
+.lg-seg-btn,
+.lg-switch {
   touch-action: manipulation;
 }
 
@@ -173,6 +183,7 @@ a:focus-visible {
   min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
+  overflow-x: clip;
   background: var(--cp-bg-canvas);
   isolation: isolate;
 }
