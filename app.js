@@ -10,19 +10,20 @@
     workerUrl: "",
     pin: "",
     vault: [],
-    activeTab: "dashboard", // "dashboard" | "vault" | "worker"
+    activeTab: "dashboard",
     selectedId: null,
     quickMode: false,
     editingId: null,
     deletingId: null,
     searchQuery: "",
-    theme: "auto",
+    theme: "dark",
     lastLinks: null,
   };
 
   const els = {
+    spatialCanvas: document.getElementById("spatial-canvas"),
     lockScreen: document.getElementById("lock-screen"),
-    lockCard: document.querySelector(".lock-card"),
+    lockSurface: document.querySelector(".lock-surface"),
     lockError: document.getElementById("lock-error"),
     pinDots: Array.from(document.querySelectorAll("#pin-dots .pin-dot")),
     lockWorkerBtn: document.getElementById("lock-worker-btn"),
@@ -32,19 +33,22 @@
 
     appShell: document.getElementById("app-shell"),
     brandSubtitle: document.getElementById("brand-subtitle"),
-    segButtons: Array.from(document.querySelectorAll(".seg-btn")),
+    segButtons: Array.from(document.querySelectorAll(".lg-seg-btn")),
+    segLens: document.getElementById("seg-lens"),
     vaultCount: document.getElementById("vault-count"),
     workerStatusDot: document.getElementById("worker-status-dot"),
     workerStatusText: document.getElementById("worker-status-text"),
     statusSyncBtn: document.getElementById("status-sync-btn"),
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
+    themeIconSun: document.getElementById("theme-icon-sun"),
+    themeIconMoon: document.getElementById("theme-icon-moon"),
     lockAppBtn: document.getElementById("lock-app-btn"),
 
     viewDashboard: document.getElementById("view-dashboard"),
     viewVault: document.getElementById("view-vault"),
     viewWorker: document.getElementById("view-worker"),
 
-    cookieTiles: document.getElementById("cookie-tiles"),
+    cookieRows: document.getElementById("cookie-rows"),
     dashEmpty: document.getElementById("dash-empty"),
     dashAddBtn: document.getElementById("dash-add-btn"),
     emptyAddBtn: document.getElementById("empty-add-btn"),
@@ -100,6 +104,7 @@
 
   let pinBuffer = "";
   let toastTimer = null;
+  let glCtrl = null;
 
   function normalizeWorkerUrl(raw) {
     return String(raw || "").trim().replace(/\/+$/, "");
@@ -115,17 +120,31 @@
   }
 
   function applyTheme(theme) {
-    state.theme = theme;
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem(STORAGE_THEME, theme);
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    localStorage.setItem(STORAGE_THEME, state.theme);
+    const isLight = state.theme === "light";
+    els.themeIconSun.hidden = isLight;
+    els.themeIconMoon.hidden = !isLight;
+    glCtrl?.update?.({ isLight });
   }
 
-  function cycleTheme() {
-    const order = ["auto", "dark", "light"];
-    const next = order[(order.indexOf(state.theme) + 1) % order.length];
-    applyTheme(next);
-    const label = next === "auto" ? "System Auto" : next === "dark" ? "Dark" : "Light";
-    showToast(`Appearance: ${label}`);
+  function toggleTheme() {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+    showToast(state.theme === "light" ? "Light Appearance" : "Dark Appearance");
+  }
+
+  function updateFresnelVars(e, el) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const xPct = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+    const yPct = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height) * 100));
+    const dx = e.clientX - (r.left + r.width * 0.5);
+    const dy = e.clientY - (r.top + r.height * 0.5);
+    const deg = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360);
+    el.style.setProperty("--lg-mx", `${xPct.toFixed(1)}%`);
+    el.style.setProperty("--lg-my", `${yPct.toFixed(1)}%`);
+    el.style.setProperty("--lg-angle", `${deg}deg`);
   }
 
   function formatRelativeDate(isoString) {
@@ -147,14 +166,10 @@
   }
 
   async function apiRequest(path, options = {}) {
-    if (!state.workerUrl) {
-      throw new Error("Configure your Cloudflare Worker URL first.");
-    }
+    if (!state.workerUrl) throw new Error("Configure your Cloudflare Worker URL first.");
     const headers = { ...(options.headers || {}) };
     if (state.pin) headers["X-App-Pin"] = state.pin;
-    if (options.body && !headers["Content-Type"]) {
-      headers["Content-Type"] = "application/json";
-    }
+    if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
     const res = await fetch(`${state.workerUrl}${path}`, { ...options, headers });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload.ok === false) {
@@ -170,9 +185,9 @@
     els.lockWorkerLabel.textContent = label;
     els.workerStatusDot.className = `status-dot ${online ? "online" : "offline"}`;
     els.workerStatusText.textContent = label;
-    els.brandSubtitle.textContent = online ? "Cloud Vault Connected" : "Worker Disconnected";
-    els.workerTabBadge.textContent = online ? (kvBound ? "Connected · KV Ready" : "Connected · Bind KV") : "Offline";
-    els.workerTabBadge.className = `liquid-pill ${online && kvBound ? "is-success" : ""}`;
+    els.brandSubtitle.textContent = online ? "Cloud Vault" : "Disconnected";
+    els.workerTabBadge.textContent = online ? (kvBound ? "Connected · KV Ready" : "Bind KV") : "Offline";
+    els.workerTabBadge.className = online && kvBound ? "badge-emerald" : "badge-neutral";
   }
 
   async function refreshWorkerHealth() {
@@ -202,9 +217,9 @@
   function triggerPinError(message) {
     els.lockError.textContent = message;
     els.lockError.hidden = false;
-    els.lockCard.classList.remove("shake");
-    void els.lockCard.offsetWidth;
-    els.lockCard.classList.add("shake");
+    els.lockSurface.classList.remove("shake");
+    void els.lockSurface.offsetWidth;
+    els.lockSurface.classList.add("shake");
     pinBuffer = "";
     updatePinDots();
   }
@@ -242,9 +257,7 @@
     pinBuffer += digit;
     els.lockError.hidden = true;
     updatePinDots();
-    if (pinBuffer.length === 4) {
-      attemptUnlock(pinBuffer);
-    }
+    if (pinBuffer.length === 4) attemptUnlock(pinBuffer);
   }
 
   function showLockScreen() {
@@ -266,14 +279,28 @@
     els.workerInlineInput.value = state.workerUrl || "";
     refreshWorkerHealth();
     switchTab(state.activeTab);
+    requestAnimationFrame(positionSegLens);
+  }
+
+  function positionSegLens() {
+    const activeBtn = els.segButtons.find((b) => b.classList.contains("is-active"));
+    if (!activeBtn || !els.segLens) return;
+    const offset = activeBtn.offsetLeft - 4;
+    els.segLens.style.width = `${activeBtn.offsetWidth}px`;
+    els.segLens.style.transform = `translateX(${offset}px)`;
   }
 
   function switchTab(tab) {
     state.activeTab = tab;
-    els.segButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tab));
+    els.segButtons.forEach((btn) => {
+      const isAct = btn.dataset.tab === tab;
+      btn.classList.toggle("is-active", isAct);
+      btn.setAttribute("aria-selected", String(isAct));
+    });
     els.viewDashboard.hidden = tab !== "dashboard";
     els.viewVault.hidden = tab !== "vault";
     els.viewWorker.hidden = tab !== "worker";
+    requestAnimationFrame(positionSegLens);
   }
 
   /* Vault & Dashboard Rendering */
@@ -290,6 +317,7 @@
       }
       renderDashboard();
       renderVaultTab();
+      requestAnimationFrame(positionSegLens);
     } catch (err) {
       if (err.status === 401) {
         showLockScreen();
@@ -302,42 +330,50 @@
 
   function renderDashboard() {
     els.vaultCount.textContent = String(state.vault.length);
-    els.cookieTiles.innerHTML = "";
+    els.cookieRows.innerHTML = "";
 
     const hasCookies = state.vault.length > 0;
-    els.cookieTiles.hidden = !hasCookies;
+    els.cookieRows.hidden = !hasCookies;
     els.dashEmpty.hidden = hasCookies || state.quickMode;
 
     for (const item of state.vault) {
-      const tile = document.createElement("button");
-      tile.type = "button";
-      tile.className = "cookie-tile";
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "lg-flat-row";
       const isSelected = !state.quickMode && state.selectedId === item.id;
-      tile.classList.toggle("selected", isSelected);
-      tile.setAttribute("role", "option");
-      tile.setAttribute("aria-selected", String(isSelected));
+      row.classList.toggle("is-selected", isSelected);
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(isSelected));
 
-      const name = document.createElement("span");
-      name.className = "name";
-      name.setAttribute("dir", "auto");
-      name.textContent = item.name;
+      const main = document.createElement("div");
+      main.className = "cookie-row-main";
+
+      const title = document.createElement("strong");
+      title.setAttribute("dir", "auto");
+      title.textContent = item.name;
 
       const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = formatRelativeDate(item.updatedAt);
+      meta.textContent = `${formatRelativeDate(item.updatedAt)} · NetflixId (${item.preview})`;
 
-      tile.append(name, meta);
-      tile.addEventListener("click", () => {
+      main.append(title, meta);
+
+      const check = document.createElement("span");
+      check.className = "row-check";
+      check.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+      row.append(main, check);
+      row.addEventListener("click", () => {
         state.quickMode = false;
         state.selectedId = item.id;
         state.lastLinks = null;
         renderDashboard();
       });
-      els.cookieTiles.appendChild(tile);
+      els.cookieRows.appendChild(row);
     }
 
     els.quickDrawer.hidden = !state.quickMode;
-    els.toggleQuickBtn.textContent = state.quickMode ? "Use Saved Cookie" : "Quick Paste Once";
+    els.toggleQuickBtn.setAttribute("aria-checked", String(state.quickMode));
 
     if (state.lastLinks) {
       els.outPc.value = state.lastLinks.loginUrl;
@@ -359,25 +395,28 @@
     els.vaultManageList.innerHTML = "";
 
     if (filtered.length === 0) {
+      const row = document.createElement("div");
+      row.className = "empty-row";
       const note = document.createElement("p");
-      note.className = "muted-meta";
-      note.textContent = state.vault.length === 0 ? "No saved cookies yet. Click + New Cookie to add one." : "No matching cookies.";
-      els.vaultManageList.appendChild(note);
+      note.textContent = state.vault.length === 0 ? "No saved cookies yet." : "No matching cookies.";
+      row.appendChild(note);
+      els.vaultManageList.appendChild(row);
       return;
     }
 
     for (const item of filtered) {
       const row = document.createElement("div");
-      row.className = "manage-row";
+      row.className = "lg-grouped-row";
 
       const info = document.createElement("div");
-      info.className = "manage-info";
+      info.className = "cookie-row-main";
 
       const title = document.createElement("strong");
       title.setAttribute("dir", "auto");
       title.textContent = item.name;
 
       const sub = document.createElement("span");
+      sub.className = "cp-mono";
       sub.textContent = `NetflixId (${item.preview}) · ${formatRelativeDate(item.updatedAt)}`;
 
       info.append(title, sub);
@@ -387,7 +426,7 @@
 
       const useBtn = document.createElement("button");
       useBtn.type = "button";
-      useBtn.className = "mini-btn";
+      useBtn.className = "lg-ghost-btn pill-xs";
       useBtn.textContent = "Use";
       useBtn.addEventListener("click", () => {
         state.quickMode = false;
@@ -399,13 +438,13 @@
 
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "mini-btn";
+      editBtn.className = "lg-ghost-btn pill-xs";
       editBtn.textContent = "Edit";
       editBtn.addEventListener("click", () => openCookieDialog("edit", "", item.id));
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "mini-btn is-danger";
+      delBtn.className = "lg-ghost-btn pill-xs is-danger";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", () => {
         state.deletingId = item.id;
@@ -431,7 +470,7 @@
     } else if (state.selectedId) {
       payload = { cookieId: state.selectedId };
     } else {
-      showToast("Select a saved cookie or use Quick Paste Once");
+      showToast("Select a saved cookie or enable Quick Paste");
       return;
     }
 
@@ -515,20 +554,18 @@
   /* Event Bindings */
   function bindEvents() {
     document.addEventListener("pointermove", (e) => {
-      const target = e.target.closest("[data-specular]");
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      target.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-      target.style.setProperty("--my", `${e.clientY - rect.top}px`);
+      const el = e.target.closest("[data-fresnel]");
+      if (el) updateFresnelVars(e, el);
     });
+
+    window.addEventListener("resize", () => requestAnimationFrame(positionSegLens));
 
     document.querySelectorAll(".keypad .key-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const digit = btn.dataset.key;
         const action = btn.dataset.action;
-        if (digit !== undefined) {
-          handlePinDigit(digit);
-        } else if (action === "clear") {
+        if (digit !== undefined) handlePinDigit(digit);
+        else if (action === "clear") {
           pinBuffer = "";
           els.lockError.hidden = true;
           updatePinDots();
@@ -558,8 +595,8 @@
     });
 
     els.lockWorkerBtn.addEventListener("click", openWorkerDialog);
-    els.lockThemeBtn.addEventListener("click", cycleTheme);
-    els.themeToggleBtn.addEventListener("click", cycleTheme);
+    els.lockThemeBtn.addEventListener("click", toggleTheme);
+    els.themeToggleBtn.addEventListener("click", toggleTheme);
     els.lockAppBtn.addEventListener("click", showLockScreen);
     els.statusSyncBtn.addEventListener("click", () => switchTab("worker"));
 
@@ -731,7 +768,13 @@
   }
 
   async function init() {
-    applyTheme(localStorage.getItem(STORAGE_THEME) || "auto");
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    glCtrl = window.mountSpatialBackdrop?.(els.spatialCanvas, {
+      isLight: savedTheme === "light",
+      reducedMotion,
+    });
+    applyTheme(savedTheme);
 
     const urlParams = new URLSearchParams(window.location.search);
     const paramWorker = normalizeWorkerUrl(urlParams.get("worker"));
