@@ -16,11 +16,13 @@ Apple-inspired Liquid Glass web app for GitHub Pages paired with a Cloudflare Wo
 3. Open your Worker's **Settings** → **Bindings** → **Add** → **KV Namespace**:
    - Variable name: `COOKIES_KV`
    - KV namespace: select the namespace you created.
-4. *(Optional)* Under **Variables & Secrets**, add `PIN` if you want to change the default `2004`.
+4. Under **Settings** → **Variables and Secrets** → **Add** → choose **Secret**:
+   - Variable name: `PIN`
+   - Value: your private 6-digit passcode (stored encrypted on Cloudflare; never committed to Git).
 5. Copy your Worker URL (for example `https://nftoken-worker.yourname.workers.dev`).
 
 ### 2. GitHub Pages
-1. Upload `index.html`, `styles.css`, and `app.js` to a GitHub repository.
+1. Upload `index.html`, `styles.css`, `liquid-glass.js`, and `app.js` to your GitHub repository.
 2. Open repository **Settings** → **Pages** → Source: **Deploy from a branch** → select `main` / `/ (root)` → **Save**.
-3. Open your GitHub Pages URL, click **Configure Worker**, paste your Cloudflare Worker URL, and unlock with PIN `2004`.
+3. Open your GitHub Pages URL, configure your Cloudflare Worker URL if needed, and unlock using your private `PIN` secret.
    *(Tip: You can also append `?worker=https://your-worker.workers.dev` once to auto-save the Worker URL on a new device.)*

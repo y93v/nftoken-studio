@@ -1,7 +1,7 @@
 /**
  * Cloudflare Worker backend for Netflix NFToken Studio.
- * Bind a KV Namespace named `COOKIES_KV` in Worker Settings -> Variables & Secrets.
- * Optional environment variable/secret: `PIN` (defaults to "2004").
+ * Bind a KV Namespace named `COOKIES_KV` in Worker Settings -> Bindings.
+ * Required encrypted secret: `PIN` (configure in Worker Settings -> Variables & Secrets -> Secret).
  */
 
 const NETFLIX_API_URL = "https://ios.prod.ftl.netflix.com/iosui/user/15.48";
@@ -188,13 +188,94 @@ function parseCookiesInput(rawInput) {
   return { cookies };
 }
 
-function getExpectedPin(env) {
-  return String(env?.PIN || "2004");
+const AUTH_WINDOW_SEC = 900;
+const AUTH_MAX_ATTEMPTS = 5;
+const memoryRateMap = new Map();
+
+function getClientIp(request) {
+  return (
+    request.headers.get("CF-Connecting-IP") ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
 }
 
-function isAuthorized(request, env) {
+function getConfiguredPin(env) {
+  return String(env?.PIN || "").trim();
+}
+
+async function verifyPinConstantTime(provided, expected) {
+  if (!provided || !expected) return false;
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(String(provided))),
+    crypto.subtle.digest("SHA-256", enc.encode(String(expected))),
+  ]);
+  const a = new Uint8Array(hashA);
+  const b = new Uint8Array(hashB);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0 && String(provided).length === String(expected).length;
+}
+
+async function getAuthFailCount(env, ip) {
+  const now = Date.now();
+  const mem = memoryRateMap.get(ip);
+  let count = mem && mem.expiresAt > now ? mem.count : 0;
+  if (env?.COOKIES_KV && ip !== "unknown") {
+    try {
+      const kvVal = await env.COOKIES_KV.get(`ratelimit:auth:${ip}`);
+      if (kvVal) count = Math.max(count, parseInt(kvVal, 10) || 0);
+    } catch {
+      // Ignore KV read error for rate limit.
+    }
+  }
+  return count;
+}
+
+async function recordAuthFailure(env, ip) {
+  const next = (await getAuthFailCount(env, ip)) + 1;
+  memoryRateMap.set(ip, { count: next, expiresAt: Date.now() + AUTH_WINDOW_SEC * 1000 });
+  if (env?.COOKIES_KV && ip !== "unknown") {
+    try {
+      await env.COOKIES_KV.put(`ratelimit:auth:${ip}`, String(next), { expirationTtl: AUTH_WINDOW_SEC });
+    } catch {
+      // Ignore KV write error for rate limit.
+    }
+  }
+  return next;
+}
+
+async function clearAuthFailures(env, ip) {
+  memoryRateMap.delete(ip);
+  if (env?.COOKIES_KV && ip !== "unknown") {
+    try {
+      await env.COOKIES_KV.delete(`ratelimit:auth:${ip}`);
+    } catch {
+      // Ignore KV delete error.
+    }
+  }
+}
+
+async function checkRequestAuthorization(request, env) {
+  const expected = getConfiguredPin(env);
+  if (!expected) {
+    return { ok: false, status: 503, error: "Passcode secret (PIN) is not set in Worker Settings." };
+  }
+  const ip = getClientIp(request);
+  if ((await getAuthFailCount(env, ip)) >= AUTH_MAX_ATTEMPTS) {
+    return { ok: false, status: 429, error: "Too many failed attempts. Try again in 15 minutes." };
+  }
   const provided = request.headers.get("X-App-Pin") || "";
-  return provided === getExpectedPin(env);
+  const valid = await verifyPinConstantTime(provided, expected);
+  if (!valid) {
+    if (provided) await recordAuthFailure(env, ip);
+    return { ok: false, status: 401, error: "Unauthorized. Invalid passcode." };
+  }
+  return { ok: true, status: 200 };
 }
 
 async function readVault(env) {
@@ -494,21 +575,53 @@ export default {
         return jsonResponse(request, {
           ok: true,
           kvBound: Boolean(env?.COOKIES_KV),
+          pinConfigured: Boolean(getConfiguredPin(env)),
           service: "nftoken-worker",
         });
       }
 
       if (request.method === "POST" && path === "/api/auth/verify") {
+        const expected = getConfiguredPin(env);
+        if (!expected) {
+          return jsonResponse(
+            request,
+            { ok: false, error: "Set the PIN secret in Cloudflare Worker Settings -> Variables & Secrets." },
+            503
+          );
+        }
+        const ip = getClientIp(request);
+        if ((await getAuthFailCount(env, ip)) >= AUTH_MAX_ATTEMPTS) {
+          return jsonResponse(
+            request,
+            { ok: false, error: "Too many attempts. Locked for 15 minutes." },
+            429
+          );
+        }
         const body = await request.json().catch(() => ({}));
         const pin = String(body?.pin || "");
-        if (pin !== getExpectedPin(env)) {
-          return jsonResponse(request, { ok: false, error: "Incorrect PIN." }, 401);
+        const valid = await verifyPinConstantTime(pin, expected);
+        if (!valid) {
+          const fails = await recordAuthFailure(env, ip);
+          const remaining = Math.max(0, AUTH_MAX_ATTEMPTS - fails);
+          return jsonResponse(
+            request,
+            {
+              ok: false,
+              error:
+                remaining > 0
+                  ? `Incorrect passcode (${remaining} attempt${remaining === 1 ? "" : "s"} left).`
+                  : "Too many attempts. Locked for 15 minutes.",
+            },
+            remaining > 0 ? 401 : 429
+          );
         }
+        await clearAuthFailures(env, ip);
         return jsonResponse(request, { ok: true, kvBound: Boolean(env?.COOKIES_KV) });
       }
 
-      if (!isAuthorized(request, env)) {
-        return jsonResponse(request, { ok: false, error: "Unauthorized. Invalid PIN." }, 401);
+      const authCheck = await checkRequestAuthorization(request, env);
+      if (!authCheck.ok) {
+        return jsonResponse(request, { ok: false, error: authCheck.error }, authCheck.status);
       }
 
       if (request.method === "GET" && path === "/api/cookies") {

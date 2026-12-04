@@ -14,15 +14,21 @@
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const reducedTransparencyQuery = window.matchMedia("(prefers-reduced-transparency: reduce)");
 
-  /* Chromium supports SVG feDisplacementMap inside CSS backdrop-filter; WebKit (#245510) & Gecko use our Fresnel CSS fallback */
+  /* Desktop Chromium supports SVG feDisplacementMap inside CSS backdrop-filter; iOS WebKit (including CriOS/EdgiOS), Safari, Firefox & coarse-pointer phones use hardware-composited Fresnel blur for locked 60-120fps touch scrolling */
   function detectChromiumSvgBackdrop() {
     if (reducedTransparencyQuery.matches) return false;
+    const ua = navigator.userAgent || "";
+    const isIOSWebKit =
+      /\b(iPhone|iPad|iPod|CriOS|EdgiOS|FxiOS|OPiOS)\b/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (isIOSWebKit) return false;
+    if (window.matchMedia("(max-width: 820px) and (pointer: coarse)").matches) return false;
+
     const uad = navigator.userAgentData;
     if (uad?.brands?.some((b) => /Chromium|Google Chrome|Microsoft Edge/i.test(b.brand))) {
       return true;
     }
-    const ua = navigator.userAgent || "";
-    return /\b(Chrome|CriOS|Edg)\//.test(ua) && !/\bFirefox\//.test(ua);
+    return /\b(Chrome|Edg)\//.test(ua) && !/\bFirefox\//.test(ua);
   }
 
   const SUPPORTS_SVG_BACKDROP = detectChromiumSvgBackdrop();
@@ -273,18 +279,31 @@
 
   /* ==================== SCULPTED ARCHITECTURAL STUDIO BACKDROP ==================== */
   let currentBackdropMode = "dark";
+  let lastCanvasW = 0;
+  let lastCanvasH = 0;
+  let lastCanvasKey = "";
 
-  function paintStudioEnvironment(theme = "dark") {
+  function paintStudioEnvironment(theme = "dark", force = false) {
     const canvas = document.getElementById("studio-backdrop");
     if (!canvas) return;
 
     const params = new URLSearchParams(window.location.search);
     const proofMode = params.get("backdrop") === "proof";
     currentBackdropMode = proofMode ? "proof" : theme;
+    const themeKey = `${currentBackdropMode}:${theme}`;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round((window.innerWidth || 1440) * dpr));
     const h = Math.max(1, Math.round((window.innerHeight || 900) * dpr));
+
+    /* Avoid expensive full-canvas GPU reallocation during mobile URL-bar collapse/expand while scrolling */
+    if (!force && w === lastCanvasW && themeKey === lastCanvasKey && Math.abs(h - lastCanvasH) < Math.round(180 * dpr)) {
+      return;
+    }
+    lastCanvasW = w;
+    lastCanvasH = h;
+    lastCanvasKey = themeKey;
+
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
@@ -530,14 +549,13 @@
         thumb.style.opacity = "0";
         return;
       }
-      const cr = container.getBoundingClientRect();
-      const ar = active.getBoundingClientRect();
-      if (ar.width < 2) {
+      const w = active.offsetWidth;
+      if (w < 2) {
         thumb.style.opacity = "0";
         return;
       }
       thumb.style.opacity = "1";
-      spring.set(ar.left - cr.left + container.scrollLeft, ar.width, immediate);
+      spring.set(active.offsetLeft, w, immediate);
     };
 
     if (typeof ResizeObserver !== "undefined") {
@@ -603,7 +621,7 @@
       );
     },
     setTheme(theme) {
-      paintStudioEnvironment(theme);
+      paintStudioEnvironment(theme, true);
     },
     refreshAll() {
       document.querySelectorAll("[data-lg]").forEach((el) => updateGlassElementFilter(el));

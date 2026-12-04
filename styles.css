@@ -171,6 +171,11 @@ textarea {
   color: inherit;
 }
 
+button,
+a {
+  touch-action: manipulation;
+}
+
 button {
   cursor: pointer;
   border: 0;
@@ -195,9 +200,11 @@ textarea:focus-visible {
 
 .studio-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   pointer-events: none;
 }
@@ -387,13 +394,14 @@ textarea:focus-visible {
 .pin-slots {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: center;
+  gap: 13px;
   padding: 4px 0;
 }
 
 .pin-slot {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   background: var(--surface-well);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30), 0 0 0 0.5px var(--hairline);
@@ -402,8 +410,8 @@ textarea:focus-visible {
 }
 
 .pin-slot span {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   background: var(--ink-primary);
   box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
@@ -1066,6 +1074,7 @@ html[data-theme="light"] .pin-slot span {
   gap: 16px;
   cursor: pointer;
   outline: none;
+  touch-action: manipulation;
   transition: background-color 150ms ease;
 }
 
@@ -1827,6 +1836,67 @@ html[data-theme="light"] .pin-slot span {
     display: none;
   }
 
+  /* Native iOS-proportioned Lock Screen on Mobile (fits 100svh with zero scroll) */
+  .lock-stage {
+    min-height: 100svh;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+  }
+
+  .gate-card {
+    width: min(100%, 352px);
+    border-radius: 32px;
+  }
+
+  .gate-inner {
+    padding: 26px 22px 18px;
+    gap: 18px;
+  }
+
+  .gate-header .optical-emblem {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+  }
+
+  .gate-header h1 {
+    font-size: 22px;
+  }
+
+  .gate-pad {
+    grid-template-columns: repeat(3, 64px);
+    gap: 12px 16px;
+  }
+
+  .pad-key {
+    width: 64px;
+    height: 64px;
+    font-size: 23px;
+  }
+
+  /* Compact Floating Mobile Dock + Full-Visibility 5-Tab Filter Lens */
+  .command-dock-wrap {
+    padding: max(8px, env(safe-area-inset-top)) 10px 0;
+  }
+
+  .command-dock {
+    border-radius: 22px;
+  }
+
+  .command-dock-inner {
+    padding: 8px 9px;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .dock-brand {
+    padding-left: 5px;
+    gap: 8px;
+  }
+
+  .brand-wordmark {
+    font-size: 15.5px;
+  }
+
   .sync-pill span:last-child {
     display: none;
   }
@@ -1843,8 +1913,8 @@ html[data-theme="light"] .pin-slot span {
   }
 
   .dock-actions .glass-icon-btn {
-    width: 35px;
-    height: 35px;
+    width: 36px;
+    height: 36px;
   }
 
   .btn-dock-add {
@@ -1853,34 +1923,230 @@ html[data-theme="light"] .pin-slot span {
     font-size: 13px;
   }
 
+  .filter-lens {
+    padding: 3px;
+    gap: 1px;
+    scroll-padding-inline: 12px;
+  }
+
+  .filter-chip {
+    flex: 1 0 auto;
+    justify-content: center;
+    height: 32px;
+    padding: 0 8.5px;
+    font-size: 12px;
+    gap: 3.5px;
+  }
+
+  .filter-chip small {
+    font-size: 10.5px;
+  }
+
+  /* Compact Editorial Stage — Brings Accounts High into Thumb Zone */
+  .editorial-stage {
+    margin: 14px auto calc(32px + env(safe-area-inset-bottom));
+    padding: 0 10px;
+  }
+
+  .editorial-header {
+    gap: 11px;
+    padding: 0 4px 13px;
+  }
+
+  .editorial-title-block {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+  }
+
   .editorial-title-block h2 {
-    font-size: 30px;
+    font-size: 24px;
   }
 
   .telemetry-line {
-    font-size: 12.5px;
-    gap: 8px;
+    margin-top: 0;
+    font-size: 12px;
+    gap: 7px;
   }
 
   .inactive-inline {
-    gap: 8px;
+    gap: 7px;
+  }
+
+  .search-capsule {
+    height: 42px;
+    padding: 0 13px;
+  }
+
+  .tools-menu-anchor > .btn-quiet-pill {
+    height: 42px;
+    padding: 0 14px;
+  }
+
+  .tools-popover {
+    width: 220px;
+  }
+
+  .popover-item {
+    height: 43px;
+    font-size: 14px;
+  }
+
+  /* Crisp Mobile Ledger Rows — Zero Subtitle Crushing When Selected */
+  .ledger-surface {
+    padding: 7px;
+    border-radius: 22px;
+  }
+
+  .ledger-selection-pill {
+    left: 7px;
+    right: 7px;
+    top: 7px;
+    border-radius: 15px;
   }
 
   .ledger-row {
-    padding: 13px 14px;
-    gap: 11px;
+    min-height: 62px;
+    padding: 11px 12px;
+    border-radius: 15px;
+    gap: 10px;
+  }
+
+  .ledger-row:not(.is-selected) + .ledger-row:not(.is-selected)::before {
+    left: 58px;
+    right: 12px;
   }
 
   .card-identity {
-    gap: 12px;
+    gap: 11px;
+  }
+
+  .flag-box {
+    width: 34px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .card-titles strong {
+    font-size: 14.5px;
+  }
+
+  .card-titles span {
+    font-size: 12px;
   }
 
   .row-trailing {
-    gap: 8px;
+    gap: 7px;
+  }
+
+  .tier-indicator {
+    font-size: 12px;
+    gap: 5.5px;
+  }
+
+  .ledger-row.is-selected .tier-indicator {
+    display: none;
+  }
+
+  .dash-choose-btn {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+
+  /* Sleek Mobile Session Sheet — Single-Row Triggers & Zero-Wrap Handoff Links */
+  .session-sheet {
+    border-radius: 26px;
+  }
+
+  .session-sheet-inner {
+    padding: 16px 15px 18px;
+    gap: 14px;
+  }
+
+  .inspector-mobile-nav .btn-quiet-pill {
+    height: 36px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+
+  .chosen-summary .card-identity {
+    gap: 13px;
+  }
+
+  .chosen-summary .flag-box {
+    width: 40px;
+    height: 29px;
+    border-radius: 8px;
+  }
+
+  .chosen-summary .card-titles strong {
+    font-size: 20px;
+  }
+
+  .chosen-summary .card-titles span {
+    font-size: 12.5px;
   }
 
   .session-triggers {
-    grid-template-columns: 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .btn-tall {
+    height: 44px;
+    font-size: 13.5px;
+  }
+
+  .handoff-panel {
+    padding-top: 14px;
+    gap: 9px;
+  }
+
+  .handoff-group {
+    border-radius: 17px;
+  }
+
+  .handoff-row {
+    padding: 11px 12px;
+    gap: 8px;
+  }
+
+  .handoff-meta {
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .handoff-meta > div {
+    min-width: 0;
+  }
+
+  .handoff-meta > div > strong {
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .handoff-meta > div > span {
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .handoff-actions {
+    gap: 6px;
+  }
+
+  .handoff-actions .mini-pill-btn,
+  .handoff-actions .mini-pill-solid {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
   }
 
   .field-input,
@@ -1889,18 +2155,28 @@ html[data-theme="light"] .pin-slot span {
     font-size: 16px;
   }
 
+  /* Keyboard-Safe Scrollable Bottom-Sheet Dialogs */
   .modal-sheet {
-    margin: auto auto 0;
+    margin: auto 0 0;
     width: 100%;
     max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 26px 26px 0 0;
   }
 
   .sheet-body {
-    border-radius: 28px 28px 0 0;
+    border-radius: 26px 26px 0 0;
+    max-height: 90dvh;
+    display: flex;
+    flex-direction: column;
   }
 
   .sheet-inner {
-    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    padding: 20px 18px max(22px, env(safe-area-inset-bottom));
+    gap: 15px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .sheet-footer {
@@ -1911,6 +2187,12 @@ html[data-theme="light"] .pin-slot span {
   .sheet-footer > button {
     width: 100%;
     height: 44px;
+  }
+}
+
+@media (max-width: 350px) {
+  .session-triggers {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1D2129" id="theme-color-meta" />
     <title>NFToken — Session Vault</title>
-    <link rel="stylesheet" href="styles.css?v=16" />
+    <link rel="stylesheet" href="styles.css?v=17" />
   </head>
   <body>
     <!-- Original Sculpted Neutral Architectural Canvas -->
@@ -41,10 +41,12 @@
                 </svg>
               </div>
               <h1 id="lock-title">Session Vault</h1>
-              <p class="gate-subtitle">Enter 4-digit passcode</p>
+              <p class="gate-subtitle">Enter 6-digit passcode</p>
             </header>
 
             <div id="pin-dots" class="pin-slots" role="status" aria-label="Passcode digits entered">
+              <div class="pin-slot"><span></span></div>
+              <div class="pin-slot"><span></span></div>
               <div class="pin-slot"><span></span></div>
               <div class="pin-slot"><span></span></div>
               <div class="pin-slot"><span></span></div>
@@ -373,7 +375,7 @@
                             </svg>
                             <div>
                               <strong>Mobile Browser</strong>
-                              <span>iPhone, iPad &amp; Android</span>
+                              <span>iPhone &amp; Android</span>
                             </div>
                           </div>
                           <input id="out-phone" class="sr-only-input" type="text" readonly aria-label="Mobile web sign-in link" />
@@ -390,7 +392,7 @@
                             </svg>
                             <div>
                               <strong>Smart TV</strong>
-                              <span>Living room browser</span>
+                              <span>Smart TV Browser</span>
                             </div>
                           </div>
                           <input id="out-tv" class="sr-only-input" type="text" readonly aria-label="Smart TV sign-in link" />
@@ -496,7 +498,7 @@
       <span id="toast-text" class="lg-content"></span>
     </div>
 
-    <script src="liquid-glass.js?v=16"></script>
-    <script src="app.js?v=16"></script>
+    <script src="liquid-glass.js?v=17"></script>
+    <script src="app.js?v=17"></script>
   </body>
 </html>

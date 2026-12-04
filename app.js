@@ -5,6 +5,7 @@
   const STORAGE_WORKER = "nf_studio_worker_url";
   const STORAGE_THEME = "nf_studio_theme_v3";
   const SESSION_PIN = "nf_studio_pin";
+  const PASSCODE_LENGTH = 6;
 
   const state = {
     workerUrl: "",
@@ -137,6 +138,7 @@
   };
 
   let pinBuffer = "";
+  let unlockBusy = false;
   let toastTimer = null;
   let dragDepth = 0;
   let filterLensCtrl = null;
@@ -243,7 +245,11 @@
       const res = await fetch(`${state.workerUrl}/api/health`);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        setWorkerIndicator(true, data.kvBound ? "Synced" : "Bind KV");
+        if (data.pinConfigured === false) {
+          setWorkerIndicator(false, "Set PIN Secret");
+        } else {
+          setWorkerIndicator(true, data.kvBound ? "Synced" : "Bind KV");
+        }
         return true;
       }
     } catch {
@@ -276,10 +282,12 @@
   }
 
   async function attemptUnlock(pinToTry) {
+    if (unlockBusy) return;
     if (!state.workerUrl) {
       triggerPinError("Configure your Cloud Endpoint first.");
       return;
     }
+    unlockBusy = true;
     try {
       els.lockError.hidden = true;
       const res = await fetch(`${state.workerUrl}/api/auth/verify`, {
@@ -300,15 +308,18 @@
       await loadVault();
     } catch {
       triggerPinError("Unable to reach endpoint. Verify URL.");
+    } finally {
+      unlockBusy = false;
     }
   }
 
   function handlePinDigit(digit) {
-    if (pinBuffer.length >= 12) return;
+    if (unlockBusy || pinBuffer.length >= PASSCODE_LENGTH) return;
     pinBuffer += digit;
     els.lockError.hidden = true;
     updatePinSlots();
-    if (pinBuffer.length === 4) attemptUnlock(pinBuffer);
+    navigator.vibrate?.(8);
+    if (pinBuffer.length === PASSCODE_LENGTH) attemptUnlock(pinBuffer);
   }
 
   function showLockScreen() {
@@ -720,6 +731,8 @@
               state.lastLinks = null;
               setCheckPill(null, "");
               renderStudio(false);
+            } else if (window.matchMedia("(max-width: 980px)").matches) {
+              openMobileInspector();
             }
           };
 
@@ -899,6 +912,11 @@
       setCheckPill("alive", "Session Ready · Single-Use Handoff");
       renderStudio();
       showToast("Sign-in session created");
+      if (window.innerWidth <= 980) {
+        requestAnimationFrame(() => {
+          els.resultsCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
     } catch (err) {
       if (payload.cookieId && err.status === 400) {
         applyLocalCookieStatus(payload.cookieId, { status: "dead", hasActiveSub: false });
@@ -1460,6 +1478,7 @@
     els.filterChips.forEach((chip) => {
       chip.addEventListener("click", () => {
         state.tierFilter = chip.dataset.filter;
+        chip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
         renderStudio(false);
       });
     });
