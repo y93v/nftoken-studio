@@ -1,12 +1,9 @@
 /**
- * NFToken — Optical Liquid Glass & Physical Motion Engine
+ * NFToken — Adaptive 3-Tier Optical Liquid Glass & Physical Motion Engine (v18)
  *
- * Synthesizes verified MIT techniques from:
- * - archisvaze/liquid-glass (dd9e4ac, MIT): Pixel-space userSpaceOnUse Snell's Law convex-squircle refraction + caustic saturation
- * - samasante/liquid-glass (4e7b769, MIT): Tri-channel R/G/B chromatic dispersion split
- * - iyinchao/liquid-glass-studio (36e8ef2, MIT): Opposite-corner double-angle Fresnel glare & sculpted neutral studio lighting
- * - lucaperullo/simple-liquid-glass (ea84dc9, MIT): Geometry-keyed LRU filter caching + Safari/Firefox non-Chromium fallback
- * - motiondivision/motion (MIT): Second-order damped harmonic oscillator with mid-flight velocity preservation
+ * Tier 1 ("desktop-snell"): Desktop Chromium — full tri-channel R/G/B chromatic dispersion Snell's Law meniscus + Schlick Fresnel.
+ * Tier 2 ("mobile-snell"): Android Chrome & Samsung Internet (e.g., Galaxy S24 Ultra) — GPU fast-path 4-primitive Snell's Law meniscus + caustic saturation + prismatic rim.
+ * Tier 3 ("ios-optical"): iPhone/iPad Safari & WebKit/Firefox — high-vibrancy UIVisualEffectView optical blur + conic prismatic Fresnel rim + touch bloom + scroll-coupled specular angle drift.
  */
 (() => {
   "use strict";
@@ -14,24 +11,38 @@
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const reducedTransparencyQuery = window.matchMedia("(prefers-reduced-transparency: reduce)");
 
-  /* Desktop Chromium supports SVG feDisplacementMap inside CSS backdrop-filter; iOS WebKit (including CriOS/EdgiOS), Safari, Firefox & coarse-pointer phones use hardware-composited Fresnel blur for locked 60-120fps touch scrolling */
-  function detectChromiumSvgBackdrop() {
-    if (reducedTransparencyQuery.matches) return false;
+  /* ==================== 3-TIER OPTICAL CAPABILITY DETECTION ==================== */
+  function detectOpticalTier() {
+    if (reducedTransparencyQuery.matches) return "reduced";
+
     const ua = navigator.userAgent || "";
     const isIOSWebKit =
       /\b(iPhone|iPad|iPod|CriOS|EdgiOS|FxiOS|OPiOS)\b/i.test(ua) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (isIOSWebKit) return false;
-    if (window.matchMedia("(max-width: 820px) and (pointer: coarse)").matches) return false;
+    const isFirefox = /\bFirefox\//i.test(ua);
+    if (isIOSWebKit || isFirefox) return "ios-optical";
 
     const uad = navigator.userAgentData;
-    if (uad?.brands?.some((b) => /Chromium|Google Chrome|Microsoft Edge/i.test(b.brand))) {
-      return true;
+    const isChromiumBrand = Boolean(
+      uad?.brands?.some((b) => /Chromium|Google Chrome|Microsoft Edge|Samsung Internet|Opera|Brave/i.test(b.brand))
+    );
+    const isChromiumUA = /\b(Chrome|Edg|EdgA|SamsungBrowser|OPR)\//i.test(ua);
+    if (!isChromiumBrand && !isChromiumUA) return "ios-optical";
+
+    const isMobileUA = /\b(Android|Mobile|SamsungBrowser)\b/i.test(ua) || Boolean(uad?.mobile);
+    const isCoarseSmall = window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches;
+    if (isMobileUA || isCoarseSmall) {
+      /* Preserve locked 60-120fps on ultra-low-memory phones while unlocking live Snell refraction on Galaxy S24 Ultra & modern Androids */
+      if (typeof navigator.deviceMemory === "number" && navigator.deviceMemory < 3) {
+        return "ios-optical";
+      }
+      return "mobile-snell";
     }
-    return /\b(Chrome|Edg)\//.test(ua) && !/\bFirefox\//.test(ua);
+
+    return "desktop-snell";
   }
 
-  const SUPPORTS_SVG_BACKDROP = detectChromiumSvgBackdrop();
+  let OPTICAL_TIER = detectOpticalTier();
 
   /* ==================== SNELL'S LAW CONVEX SQUIRCLE MENISCUS ==================== */
   const convexSquircle = (x) => Math.pow(1 - Math.pow(1 - x, 4), 0.25);
@@ -62,23 +73,26 @@
   }
 
   /* ==================== PIXEL-SPACE MAP GENERATOR + LRU CACHE ==================== */
-  const MAX_CACHE = 28;
+  const MAX_CACHE = 32;
   const mapCache = new Map();
   let filterSeq = 0;
 
   const PRESETS = {
     dock: { ior: 1.94, thick: 44, bezel: 22, blur: 6.5, aber: 0.052, spec: 0.50, sat: 1.55 },
-    sheet: { ior: 1.98, thick: 56, bezel: 32, blur: 8.5, aber: 0.048, spec: 0.46, sat: 1.50 },
-    gate: { ior: 1.96, thick: 54, bezel: 30, blur: 7.5, aber: 0.046, spec: 0.48, sat: 1.48 },
+    "mobile-dock": { ior: 1.92, thick: 38, bezel: 20, blur: 11.5, aber: 0.044, spec: 0.54, sat: 1.62 },
+    fab: { ior: 1.96, thick: 34, bezel: 19, blur: 9.5, aber: 0.046, spec: 0.58, sat: 1.65 },
+    pill: { ior: 1.88, thick: 30, bezel: 15, blur: 10.5, aber: 0.036, spec: 0.48, sat: 1.52 },
+    sheet: { ior: 1.98, thick: 56, bezel: 32, blur: 10.5, aber: 0.048, spec: 0.46, sat: 1.50 },
+    gate: { ior: 1.96, thick: 54, bezel: 30, blur: 8.5, aber: 0.046, spec: 0.48, sat: 1.48 },
     popover: { ior: 1.90, thick: 36, bezel: 18, blur: 16.0, aber: 0.038, spec: 0.44, sat: 1.45 },
-    toast: { ior: 1.90, thick: 36, bezel: 18, blur: 8.0, aber: 0.045, spec: 0.48, sat: 1.50 },
+    toast: { ior: 1.90, thick: 36, bezel: 18, blur: 18.0, aber: 0.042, spec: 0.48, sat: 1.50 },
   };
 
-  function generateOpticalMaps(w, h, radius, presetName) {
+  function generateOpticalMaps(w, h, radius, presetName, fastMobile) {
     const p = PRESETS[presetName] || PRESETS.sheet;
     const r = Math.max(4, Math.min(Math.round(radius), Math.floor(w / 2), Math.floor(h / 2)));
     const bezel = Math.max(2, Math.min(p.bezel, r - 1, Math.floor(Math.min(w, h) / 2) - 1));
-    const key = `${w}x${h}r${r}:${presetName}`;
+    const key = `${w}x${h}r${r}:${presetName}:${fastMobile ? "m" : "d"}`;
 
     if (mapCache.has(key)) {
       const hit = mapCache.get(key);
@@ -87,14 +101,13 @@
       return hit;
     }
 
-    /* Downsample internal map canvas slightly on huge surfaces for instant <2ms generation while scaling cleanly in SVG */
-    const scaleDown = Math.max(w, h) > 560 ? 0.65 : 0.85;
+    const scaleDown = fastMobile ? 0.55 : Math.max(w, h) > 560 ? 0.65 : 0.85;
     const mw = Math.max(16, Math.round(w * scaleDown));
     const mh = Math.max(16, Math.round(h * scaleDown));
     const mr = Math.max(3, Math.min(r * scaleDown, mw / 2 - 0.5, mh / 2 - 0.5));
     const mBezel = Math.max(2, Math.min(bezel * scaleDown, mr - 0.5));
 
-    const profile = calculateSnellProfile(p.thick * scaleDown, mBezel, p.ior, 128);
+    const profile = calculateSnellProfile(p.thick * scaleDown, mBezel, p.ior, fastMobile ? 72 : 128);
     let maxDisp = 1;
     for (let i = 0; i < profile.length; i++) {
       const a = Math.abs(profile[i]);
@@ -202,11 +215,28 @@
     return defsNode;
   }
 
+  function applyRootOpticalClass() {
+    document.documentElement.dataset.lgTier = OPTICAL_TIER;
+  }
+
   function updateGlassElementFilter(el) {
-    if (!SUPPORTS_SVG_BACKDROP) {
-      el.classList.add("is-lg-fallback");
+    if (OPTICAL_TIER === "reduced") {
+      el.classList.add("is-lg-ios-optical");
+      el.style.removeProperty("--lg-filter");
       return;
     }
+
+    if (OPTICAL_TIER === "ios-optical") {
+      el.classList.add("is-lg-ios-optical");
+      el.classList.remove("is-lg-mobile-snell");
+      el.style.removeProperty("--lg-filter");
+      return;
+    }
+
+    const fastMobile = OPTICAL_TIER === "mobile-snell";
+    el.classList.toggle("is-lg-mobile-snell", fastMobile);
+    el.classList.remove("is-lg-ios-optical");
+
     if (el.hidden || el.offsetParent === null) return;
     const w = Math.round(el.offsetWidth);
     const h = Math.round(el.offsetHeight);
@@ -216,11 +246,11 @@
     const rawR = parseFloat(cs.borderTopLeftRadius) || 28;
     const radius = Math.min(rawR, Math.floor(w / 2), Math.floor(h / 2));
     const presetName = el.dataset.lg || "sheet";
-    const geomSig = `${w}x${h}r${Math.round(radius)}:${presetName}`;
+    const geomSig = `${w}x${h}r${Math.round(radius)}:${presetName}:${fastMobile ? "m" : "d"}`;
     if (el._lgSig === geomSig) return;
     el._lgSig = geomSig;
 
-    const { dispUrl, specUrl, cssMaxDisp, preset } = generateOpticalMaps(w, h, radius, presetName);
+    const { dispUrl, specUrl, cssMaxDisp, preset } = generateOpticalMaps(w, h, radius, presetName, fastMobile);
     const defs = ensureDefsNode();
 
     if (el._lgFilterEl) {
@@ -229,33 +259,54 @@
 
     filterSeq += 1;
     const fid = `lg-lens-${filterSeq}`;
-    const scaleG = cssMaxDisp;
-    const scaleR = scaleG * (1 + preset.aber);
-    const scaleB = scaleG * (1 - preset.aber);
-
     const wrapper = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    wrapper.innerHTML = `
-      <filter id="${fid}" x="0%" y="0%" width="100%" height="100%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="${preset.blur}" result="blurred" />
-        <feImage href="${dispUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="dmap" />
-        <feDisplacementMap in="blurred" in2="dmap" scale="${scaleR.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR" />
-        <feDisplacementMap in="blurred" in2="dmap" scale="${scaleG.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG" />
-        <feDisplacementMap in="blurred" in2="dmap" scale="${scaleB.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dB" />
-        <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR" />
-        <feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cG" />
-        <feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cB" />
-        <feBlend in="cR" in2="cG" mode="screen" result="cRG" />
-        <feBlend in="cRG" in2="cB" mode="screen" result="refracted" />
-        <feColorMatrix in="refracted" type="saturate" values="${preset.sat}" result="sat" />
-        <feImage href="${specUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="spec" />
-        <feComposite in="sat" in2="spec" operator="in" result="specSat" />
-        <feComponentTransfer in="spec" result="specRim">
-          <feFuncA type="linear" slope="${preset.spec}" />
-        </feComponentTransfer>
-        <feBlend in="specSat" in2="refracted" mode="normal" result="withCaustic" />
-        <feBlend in="specRim" in2="withCaustic" mode="normal" />
-      </filter>
-    `;
+
+    if (fastMobile) {
+      /* Tier 2: Mobile GPU Fast-Path (4 primitives) — real live Snell's Law refraction + Fresnel caustic at 60-120fps on Android Chrome & Samsung Internet */
+      const mobileScale = Math.min(cssMaxDisp, 38).toFixed(2);
+      const mobileBlur = Math.max(4.5, preset.blur * 0.92).toFixed(2);
+      wrapper.innerHTML = `
+        <filter id="${fid}" x="0%" y="0%" width="100%" height="100%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="${mobileBlur}" result="blurred" />
+          <feImage href="${dispUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="dmap" />
+          <feDisplacementMap in="blurred" in2="dmap" scale="${mobileScale}" xChannelSelector="R" yChannelSelector="G" result="refracted" />
+          <feColorMatrix in="refracted" type="saturate" values="${preset.sat}" result="sat" />
+          <feImage href="${specUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="spec" />
+          <feComponentTransfer in="spec" result="specRim">
+            <feFuncA type="linear" slope="${(preset.spec * 0.92).toFixed(2)}" />
+          </feComponentTransfer>
+          <feBlend in="specRim" in2="sat" mode="normal" />
+        </filter>
+      `;
+    } else {
+      /* Tier 1: Desktop Chromium — Full Tri-Channel Chromatic Dispersion Snell Meniscus */
+      const scaleG = cssMaxDisp;
+      const scaleR = scaleG * (1 + preset.aber);
+      const scaleB = scaleG * (1 - preset.aber);
+      wrapper.innerHTML = `
+        <filter id="${fid}" x="0%" y="0%" width="100%" height="100%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="${preset.blur}" result="blurred" />
+          <feImage href="${dispUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="dmap" />
+          <feDisplacementMap in="blurred" in2="dmap" scale="${scaleR.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR" />
+          <feDisplacementMap in="blurred" in2="dmap" scale="${scaleG.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG" />
+          <feDisplacementMap in="blurred" in2="dmap" scale="${scaleB.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dB" />
+          <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR" />
+          <feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cG" />
+          <feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cB" />
+          <feBlend in="cR" in2="cG" mode="screen" result="cRG" />
+          <feBlend in="cRG" in2="cB" mode="screen" result="refracted" />
+          <feColorMatrix in="refracted" type="saturate" values="${preset.sat}" result="sat" />
+          <feImage href="${specUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="spec" />
+          <feComposite in="sat" in2="spec" operator="in" result="specSat" />
+          <feComponentTransfer in="spec" result="specRim">
+            <feFuncA type="linear" slope="${preset.spec}" />
+          </feComponentTransfer>
+          <feBlend in="specSat" in2="refracted" mode="normal" result="withCaustic" />
+          <feBlend in="specRim" in2="withCaustic" mode="normal" />
+        </filter>
+      `;
+    }
+
     const filterEl = wrapper.firstElementChild;
     defs.appendChild(filterEl);
     el._lgFilterEl = filterEl;
@@ -296,7 +347,7 @@
     const w = Math.max(1, Math.round((window.innerWidth || 1440) * dpr));
     const h = Math.max(1, Math.round((window.innerHeight || 900) * dpr));
 
-    /* Avoid expensive full-canvas GPU reallocation during mobile URL-bar collapse/expand while scrolling */
+    /* Avoid GPU canvas reallocation during mobile URL-bar collapse/expand while touch-scrolling */
     if (!force && w === lastCanvasW && themeKey === lastCanvasKey && Math.abs(h - lastCanvasH) < Math.round(180 * dpr)) {
       return;
     }
@@ -310,7 +361,6 @@
     if (!ctx) return;
 
     if (proofMode) {
-      /* High-contrast 45-degree architectural bands for 2D (X + Y) optical refraction proof */
       const bg = theme === "light" ? "#eef0f5" : "#191d25";
       const bandColor = theme === "light" ? "rgba(28, 34, 46, 0.78)" : "rgba(236, 240, 248, 0.82)";
       ctx.fillStyle = bg;
@@ -338,7 +388,7 @@
       ctx.fillStyle = base;
       ctx.fillRect(0, 0, w, h);
 
-      const sun = ctx.createRadialGradient(w * 0.20, h * 0.14, 10, w * 0.20, h * 0.14, w * 0.68);
+      const sun = ctx.createRadialGradient(w * 0.20, h * 0.14, 10, w * 0.20, h * 0.14, Math.max(w, h) * 0.68);
       sun.addColorStop(0, "rgba(255, 253, 248, 0.96)");
       sun.addColorStop(0.55, "rgba(240, 243, 249, 0.45)");
       sun.addColorStop(1, "rgba(190, 198, 214, 0)");
@@ -366,8 +416,8 @@
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(w * 0.86, h * 0.88, w * 0.38, 0, Math.PI * 2);
-      const sphere = ctx.createRadialGradient(w * 0.68, h * 0.60, 12, w * 0.86, h * 0.88, w * 0.38);
+      ctx.arc(w * 0.86, h * 0.88, Math.max(w, h) * 0.34, 0, Math.PI * 2);
+      const sphere = ctx.createRadialGradient(w * 0.68, h * 0.60, 12, w * 0.86, h * 0.88, Math.max(w, h) * 0.34);
       sphere.addColorStop(0, "rgba(255, 255, 255, 0.90)");
       sphere.addColorStop(0.50, "rgba(182, 192, 208, 0.65)");
       sphere.addColorStop(1, "rgba(142, 152, 172, 0.82)");
@@ -376,7 +426,6 @@
       return;
     }
 
-    /* Dark Appearance: Warm Sculpted Slate, Brushed Titanium & Alabaster Light Ridge */
     const base = ctx.createLinearGradient(0, 0, w, h);
     base.addColorStop(0, "#1d2129");
     base.addColorStop(0.48, "#292f3c");
@@ -384,7 +433,7 @@
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, w, h);
 
-    const glow = ctx.createRadialGradient(w * 0.22, h * 0.16, 10, w * 0.22, h * 0.16, w * 0.68);
+    const glow = ctx.createRadialGradient(w * 0.22, h * 0.16, 10, w * 0.22, h * 0.16, Math.max(w, h) * 0.68);
     glow.addColorStop(0, "rgba(238, 234, 226, 0.26)");
     glow.addColorStop(0.52, "rgba(168, 176, 192, 0.11)");
     glow.addColorStop(1, "rgba(23, 26, 34, 0)");
@@ -413,8 +462,8 @@
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(w * 0.86, h * 0.88, w * 0.40, 0, Math.PI * 2);
-    const orb = ctx.createRadialGradient(w * 0.68, h * 0.60, 12, w * 0.86, h * 0.88, w * 0.40);
+    ctx.arc(w * 0.86, h * 0.88, Math.max(w, h) * 0.36, 0, Math.PI * 2);
+    const orb = ctx.createRadialGradient(w * 0.68, h * 0.60, 12, w * 0.86, h * 0.88, Math.max(w, h) * 0.36);
     orb.addColorStop(0, "rgba(216, 222, 232, 0.24)");
     orb.addColorStop(0.50, "rgba(76, 84, 98, 0.22)");
     orb.addColorStop(1, "rgba(22, 25, 33, 0.92)");
@@ -422,8 +471,8 @@
     ctx.fill();
   }
 
-  /* ==================== POINTER-TRACKED SPECULAR RIM ==================== */
-  function bindPointerRim() {
+  /* ==================== POINTER, TOUCH BLOOM & SCROLL-COUPLED SPECULAR ==================== */
+  function bindInteractiveLighting() {
     let pending = false;
     let cx = -9999;
     let cy = -9999;
@@ -443,13 +492,46 @@
     window.addEventListener(
       "pointermove",
       (e) => {
-        if (reducedMotionQuery.matches) return;
+        if (reducedMotionQuery.matches || e.pointerType === "touch") return;
         cx = e.clientX;
         cy = e.clientY;
         if (!pending) {
           pending = true;
           requestAnimationFrame(tick);
         }
+      },
+      { passive: true }
+    );
+
+    /* Tactile touch-down specular illumination on mobile glass controls */
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (reducedMotionQuery.matches) return;
+        const surface = e.target?.closest?.("[data-lg]");
+        if (!surface) return;
+        const r = surface.getBoundingClientRect();
+        surface.style.setProperty("--px", `${Math.round(e.clientX - r.left)}px`);
+        surface.style.setProperty("--py", `${Math.round(e.clientY - r.top)}px`);
+        surface.classList.add("is-touch-bloom");
+        clearTimeout(surface._bloomTimer);
+        surface._bloomTimer = setTimeout(() => surface.classList.remove("is-touch-bloom"), 280);
+      },
+      { passive: true }
+    );
+
+    /* Scroll-coupled subtle specular angle drift for living glass reflection on iOS & Android */
+    let scrollRaf = 0;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (reducedMotionQuery.matches || scrollRaf) return;
+        scrollRaf = requestAnimationFrame(() => {
+          scrollRaf = 0;
+          const y = window.scrollY || 0;
+          const drift = Math.sin(y * 0.008) * 14;
+          document.documentElement.style.setProperty("--lg-spec-angle", `${(135 + drift).toFixed(1)}deg`);
+        });
       },
       { passive: true }
     );
@@ -601,11 +683,17 @@
   }
 
   window.LiquidGlass = {
-    supportsSvgBackdrop: SUPPORTS_SVG_BACKDROP,
+    get opticalTier() {
+      return OPTICAL_TIER;
+    },
+    supportsSvgBackdrop: OPTICAL_TIER === "desktop-snell" || OPTICAL_TIER === "mobile-snell",
     init(initialTheme = "dark") {
-      paintStudioEnvironment(initialTheme);
+      OPTICAL_TIER = detectOpticalTier();
+      applyRootOpticalClass();
+      paintStudioEnvironment(initialTheme, true);
       observeGlassSurfaces();
-      bindPointerRim();
+      bindInteractiveLighting();
+
       let resizeRaf = 0;
       window.addEventListener(
         "resize",
@@ -613,7 +701,16 @@
           if (resizeRaf) return;
           resizeRaf = requestAnimationFrame(() => {
             resizeRaf = 0;
-            paintStudioEnvironment(currentBackdropMode === "proof" ? document.documentElement.getAttribute("data-theme") || "dark" : currentBackdropMode);
+            const nextTier = detectOpticalTier();
+            if (nextTier !== OPTICAL_TIER) {
+              OPTICAL_TIER = nextTier;
+              applyRootOpticalClass();
+            }
+            paintStudioEnvironment(
+              currentBackdropMode === "proof"
+                ? document.documentElement.getAttribute("data-theme") || "dark"
+                : currentBackdropMode
+            );
             this.refreshAll();
           });
         },

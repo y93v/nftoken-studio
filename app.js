@@ -37,6 +37,9 @@
 
     appShell: document.getElementById("app-shell"),
     studioSplit: document.querySelector(".studio-split"),
+    commandDockInner: document.getElementById("command-dock-inner"),
+    dockActions: document.getElementById("dock-actions"),
+    mobileFilterSlot: document.getElementById("mobile-filter-slot"),
     workerStatusDot: document.getElementById("worker-status-dot"),
     workerStatusText: document.getElementById("worker-status-text"),
     statusSyncBtn: document.getElementById("status-sync-btn"),
@@ -46,6 +49,37 @@
     themeIconSun: document.getElementById("theme-icon-sun"),
     themeIconMoon: document.getElementById("theme-icon-moon"),
     lockAppBtn: document.getElementById("lock-app-btn"),
+
+    mobileNavBar: document.querySelector(".mobile-nav-bar"),
+    mobileSyncBtn: document.getElementById("mobile-sync-btn"),
+    mobileStatusDot: document.getElementById("mobile-status-dot"),
+    mobileStatusText: document.getElementById("mobile-status-text"),
+    mobileThemeBtn: document.getElementById("mobile-theme-btn"),
+    mobileThemeSun: document.getElementById("mobile-theme-sun"),
+    mobileThemeMoon: document.getElementById("mobile-theme-moon"),
+    mobileActionsBtn: document.getElementById("mobile-actions-btn"),
+    mobileLockBtn: document.getElementById("mobile-lock-btn"),
+    mobileBackBtn: document.getElementById("mobile-back-btn"),
+    mobileNavTitle: document.getElementById("mobile-nav-title"),
+    mobileDetailActions: document.getElementById("mobile-detail-actions"),
+    mobileEditBtn: document.getElementById("mobile-edit-btn"),
+    mobileDeleteBtn: document.getElementById("mobile-delete-btn"),
+    mobileBusyBadge: document.getElementById("mobile-busy-badge"),
+
+    mobileTabTrack: document.getElementById("mobile-tab-track"),
+    mobTabDir: document.getElementById("mob-tab-dir"),
+    mobTabSession: document.getElementById("mob-tab-session"),
+    mobTabQuick: document.getElementById("mob-tab-quick"),
+    mobSessionDot: document.getElementById("mob-session-dot"),
+    mobFabAdd: document.getElementById("mob-fab-add"),
+
+    mobileActionsDialog: document.getElementById("mobile-actions-dialog"),
+    mobActImport: document.getElementById("mob-act-import"),
+    mobActCheck: document.getElementById("mob-act-check"),
+    mobActCheckLabel: document.getElementById("mob-act-check-label"),
+    mobActRename: document.getElementById("mob-act-rename"),
+    mobActRenameLabel: document.getElementById("mob-act-rename-label"),
+    mobActWorker: document.getElementById("mob-act-worker"),
 
     tierFiltersEl: document.getElementById("tier-filters"),
     filterChips: Array.from(document.querySelectorAll("#tier-filters .filter-chip")),
@@ -59,10 +93,12 @@
     kpiActive: document.getElementById("kpi-active"),
     kpiPremium: document.getElementById("kpi-premium"),
     kpiInactive: document.getElementById("kpi-inactive"),
+    editorialTitleRow: document.querySelector(".editorial-title-row"),
     inactiveSummary: document.getElementById("inactive-summary"),
     vaultPruneBtn: document.getElementById("vault-prune-btn"),
 
     dashSearch: document.getElementById("dash-search"),
+    dashSearchClear: document.getElementById("dash-search-clear"),
     toolsMenuBtn: document.getElementById("tools-menu-btn"),
     toolsMenuLabel: document.getElementById("tools-menu-label"),
     toolsPopover: document.getElementById("tools-popover"),
@@ -143,7 +179,9 @@
   let dragDepth = 0;
   let filterLensCtrl = null;
   let modeLensCtrl = null;
+  let mobileTabLensCtrl = null;
   let ledgerHighlightCtrl = null;
+  const mobileMQ = window.matchMedia("(max-width: 767px)");
 
   const regionDisplayNames =
     typeof Intl !== "undefined" && Intl.DisplayNames
@@ -187,6 +225,8 @@
     const isLight = state.theme === "light";
     els.themeIconSun.toggleAttribute("hidden", isLight);
     els.themeIconMoon.toggleAttribute("hidden", !isLight);
+    els.mobileThemeSun?.toggleAttribute("hidden", isLight);
+    els.mobileThemeMoon?.toggleAttribute("hidden", !isLight);
     els.themeColorMeta?.setAttribute("content", isLight ? "#E8EBF2" : "#1D2129");
     window.LiquidGlass?.setTheme?.(state.theme);
   }
@@ -230,10 +270,103 @@
   }
 
   function setWorkerIndicator(online, label) {
-    els.lockWorkerDot.className = `status-dot ${online ? "online" : "offline"}`;
+    const cls = `status-dot ${online ? "online" : "offline"}`;
+    els.lockWorkerDot.className = cls;
     els.lockWorkerLabel.textContent = label;
-    els.workerStatusDot.className = `status-dot ${online ? "online" : "offline"}`;
+    els.workerStatusDot.className = cls;
     els.workerStatusText.textContent = label;
+    if (els.mobileStatusDot) els.mobileStatusDot.className = cls;
+    if (els.mobileStatusText) els.mobileStatusText.textContent = label;
+  }
+
+  function setBatchStatus(label) {
+    els.toolsMenuLabel.textContent = label || "Actions";
+    if (els.mobileBusyBadge) {
+      els.mobileBusyBadge.textContent = label || "";
+      els.mobileBusyBadge.hidden = !label;
+    }
+  }
+
+  function syncResponsiveMount() {
+    if (els.tierFiltersEl && els.mobileFilterSlot && els.commandDockInner) {
+      if (mobileMQ.matches) {
+        if (els.tierFiltersEl.parentElement !== els.mobileFilterSlot) {
+          els.mobileFilterSlot.appendChild(els.tierFiltersEl);
+        }
+      } else if (els.tierFiltersEl.parentElement !== els.commandDockInner) {
+        els.commandDockInner.insertBefore(els.tierFiltersEl, els.dockActions);
+      }
+    }
+    if (els.vaultPruneBtn && els.editorialTitleRow && els.inactiveSummary) {
+      if (mobileMQ.matches) {
+        if (els.vaultPruneBtn.parentElement !== els.editorialTitleRow) {
+          els.editorialTitleRow.appendChild(els.vaultPruneBtn);
+        }
+      } else if (els.vaultPruneBtn.parentElement !== els.inactiveSummary) {
+        els.inactiveSummary.appendChild(els.vaultPruneBtn);
+      }
+    }
+    requestAnimationFrame(() => {
+      filterLensCtrl?.sync(true);
+      mobileTabLensCtrl?.sync(true);
+      updateFilterOverflowFade();
+      window.LiquidGlass?.refreshAll?.();
+    });
+  }
+
+  function updateFilterOverflowFade() {
+    const el = els.tierFiltersEl;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    el.classList.toggle("has-fade-left", maxScroll > 4 && el.scrollLeft > 4);
+    el.classList.toggle("has-fade-right", maxScroll > 4 && el.scrollLeft < maxScroll - 4);
+  }
+
+  function bindMobileScrollChrome() {
+    let raf = 0;
+    const syncScroll = () => {
+      raf = 0;
+      const scrolled = (window.scrollY || 0) > 48;
+      els.mobileNavBar?.classList.toggle("is-scrolled", scrolled);
+    };
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!raf) raf = requestAnimationFrame(syncScroll);
+      },
+      { passive: true }
+    );
+    els.tierFiltersEl?.addEventListener("scroll", updateFilterOverflowFade, { passive: true });
+    window.addEventListener("resize", updateFilterOverflowFade, { passive: true });
+    syncScroll();
+    updateFilterOverflowFade();
+  }
+  function bindVisualViewportKeyboard() {
+    const vv = window.visualViewport;
+    let focusInput = false;
+
+    const update = () => {
+      const vh = vv ? Math.round(vv.height) : window.innerHeight;
+      document.documentElement.style.setProperty("--vvh", `${vh}px`);
+      const shrunk = vv ? vv.height < window.innerHeight * 0.76 : false;
+      const isKb = mobileMQ.matches && (shrunk || focusInput);
+      document.body.classList.toggle("is-keyboard-open", isKb);
+    };
+
+    if (vv) {
+      vv.addEventListener("resize", update, { passive: true });
+      vv.addEventListener("scroll", update, { passive: true });
+    }
+    document.addEventListener("focusin", (e) => {
+      const tag = e.target?.tagName;
+      focusInput = tag === "INPUT" || tag === "TEXTAREA";
+      update();
+    });
+    document.addEventListener("focusout", () => {
+      focusInput = false;
+      setTimeout(update, 80);
+    });
+    update();
   }
 
   async function refreshWorkerHealth() {
@@ -568,9 +701,11 @@
 
     if (inactive > 0) {
       els.inactiveSummary.hidden = false;
+      els.vaultPruneBtn.hidden = false;
       els.vaultPruneBtn.textContent = `Clean (${inactive})`;
     } else {
       els.inactiveSummary.hidden = true;
+      els.vaultPruneBtn.hidden = true;
     }
   }
 
@@ -660,9 +795,23 @@
   function renderStudio(immediateSprings = false) {
     renderTelemetry();
 
-    const showMobileInsp = state.mobileFocus && (Boolean(state.selectedId) || state.quickMode);
-    els.studioSplit.classList.toggle("is-inspector-open", showMobileInsp);
-    els.appShell.classList.toggle("is-mobile-focus", showMobileInsp);
+    const openDetail =
+      state.mobileFocus && (mobileMQ.matches || Boolean(state.selectedId) || state.quickMode);
+    els.studioSplit.classList.toggle("is-inspector-open", openDetail);
+    els.appShell.classList.toggle("is-mobile-focus", openDetail);
+
+    const activeMobTab = !state.mobileFocus ? "dir" : state.quickMode ? "quick" : "session";
+    els.mobTabDir?.classList.toggle("is-active", activeMobTab === "dir");
+    els.mobTabDir?.setAttribute("aria-selected", String(activeMobTab === "dir"));
+    els.mobTabSession?.classList.toggle("is-active", activeMobTab === "session");
+    els.mobTabSession?.setAttribute("aria-selected", String(activeMobTab === "session"));
+    els.mobTabQuick?.classList.toggle("is-active", activeMobTab === "quick");
+    els.mobTabQuick?.setAttribute("aria-selected", String(activeMobTab === "quick"));
+    if (els.mobSessionDot) els.mobSessionDot.hidden = !state.selectedId;
+
+    if (els.dashSearchClear) {
+      els.dashSearchClear.hidden = !state.searchQuery;
+    }
 
     els.filterChips.forEach((chip) => {
       chip.classList.toggle("is-active", chip.dataset.filter === state.tierFilter);
@@ -763,6 +912,7 @@
     requestAnimationFrame(() => {
       filterLensCtrl?.sync(immediateSprings);
       modeLensCtrl?.sync(immediateSprings);
+      mobileTabLensCtrl?.sync(immediateSprings);
       ledgerHighlightCtrl?.sync(immediateSprings);
       window.LiquidGlass?.refreshAll?.();
     });
@@ -773,6 +923,17 @@
     els.inspTabQuick.classList.toggle("is-active", state.quickMode);
 
     const chosen = !state.quickMode ? state.vault.find((c) => c.id === state.selectedId) : null;
+
+    if (els.mobileNavTitle) {
+      els.mobileNavTitle.textContent = state.quickMode
+        ? "Quick Session"
+        : chosen
+          ? formatCleanAccountTitle(chosen)
+          : "Session";
+    }
+    if (els.mobileDetailActions) {
+      els.mobileDetailActions.hidden = state.quickMode || !chosen;
+    }
 
     if (!state.quickMode && !chosen) {
       els.inspectorIdle.hidden = false;
@@ -912,9 +1073,12 @@
       setCheckPill("alive", "Session Ready · Single-Use Handoff");
       renderStudio();
       showToast("Sign-in session created");
-      if (window.innerWidth <= 980) {
+      if (window.innerWidth <= 980 && els.resultsCard) {
         requestAnimationFrame(() => {
-          els.resultsCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          const rect = els.resultsCard.getBoundingClientRect();
+          if (rect.bottom > window.innerHeight - 86) {
+            els.resultsCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
         });
       }
     } catch (err) {
@@ -938,7 +1102,7 @@
     const menuSpan = els.vaultCheckAllBtn.querySelector("span");
     if (checkAllRunning) {
       checkAllAborted = true;
-      els.toolsMenuLabel.textContent = "Stopping…";
+      setBatchStatus("Stopping…");
       return;
     }
     if (state.vault.length === 0) {
@@ -958,8 +1122,9 @@
         if (checkAllAborted) break;
         const item = snapshot[i];
         const progress = `Verifying ${i + 1}/${snapshot.length}`;
-        els.toolsMenuLabel.textContent = progress;
+        setBatchStatus(progress);
         menuSpan.textContent = "Stop Verification";
+        if (els.mobActCheckLabel) els.mobActCheckLabel.textContent = "Stop Verification";
         const res = await probeCookieStatus({ cookieId: item.id });
         if (!res.alive) dead += 1;
         else if (res.hasActiveSub === false) noSub += 1;
@@ -972,8 +1137,9 @@
       showToast(err.message);
     } finally {
       checkAllRunning = false;
-      els.toolsMenuLabel.textContent = "Actions";
+      setBatchStatus("");
       menuSpan.textContent = prevMenu;
+      if (els.mobActCheckLabel) els.mobActCheckLabel.textContent = prevMenu;
     }
   }
 
@@ -995,7 +1161,7 @@
     const menuSpan = els.vaultRenameAllBtn.querySelector("span");
     if (autoNameRunning) {
       autoNameAborted = true;
-      els.toolsMenuLabel.textContent = "Stopping…";
+      setBatchStatus("Stopping…");
       return;
     }
     if (state.vault.length === 0) {
@@ -1015,15 +1181,16 @@
       for (let i = 0; i < needsProbe.length; i += 1) {
         if (autoNameAborted) break;
         const item = needsProbe[i];
-        els.toolsMenuLabel.textContent = `Inspecting ${i + 1}/${needsProbe.length}`;
+        setBatchStatus(`Inspecting ${i + 1}/${needsProbe.length}`);
         menuSpan.textContent = "Stop Normalizing";
+        if (els.mobActRenameLabel) els.mobActRenameLabel.textContent = "Stop Normalizing";
         const res = await probeCookieStatus({ cookieId: item.id, autoName: true });
         applyLocalCookieStatus(item.id, res);
         renderStudio();
       }
 
       if (!autoNameAborted) {
-        els.toolsMenuLabel.textContent = "Naming…";
+        setBatchStatus("Naming…");
         let renamedCount = 0;
         try {
           const renameRes = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
@@ -1070,8 +1237,9 @@
       showToast(err.message);
     } finally {
       autoNameRunning = false;
-      els.toolsMenuLabel.textContent = "Actions";
+      setBatchStatus("");
       menuSpan.textContent = prevMenu;
+      if (els.mobActRenameLabel) els.mobActRenameLabel.textContent = prevMenu;
     }
   }
 
@@ -1083,7 +1251,7 @@
       return;
     }
 
-    els.toolsMenuLabel.textContent = `Importing ${files.length}…`;
+    setBatchStatus(`Importing ${files.length}…`);
     try {
       const items = await Promise.all(
         files.map(async (f) => ({
@@ -1131,7 +1299,7 @@
     } catch (err) {
       showToast(err.message);
     } finally {
-      els.toolsMenuLabel.textContent = "Actions";
+      setBatchStatus("");
       els.vaultImportInput.value = "";
     }
   }
@@ -1420,13 +1588,38 @@
 
     els.lockWorkerBtn.addEventListener("click", openWorkerDialog);
     els.statusSyncBtn.addEventListener("click", openWorkerDialog);
+    els.mobileSyncBtn?.addEventListener("click", openWorkerDialog);
     els.lockThemeBtn.addEventListener("click", toggleTheme);
     els.themeToggleBtn.addEventListener("click", toggleTheme);
+    els.mobileThemeBtn?.addEventListener("click", toggleTheme);
     els.lockAppBtn.addEventListener("click", showLockScreen);
+    els.mobileLockBtn?.addEventListener("click", showLockScreen);
 
     els.toolsMenuBtn.addEventListener("click", toggleToolsPopover);
+    els.mobileActionsBtn?.addEventListener("click", () => {
+      els.mobileActionsDialog?.showModal();
+      requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
+    });
+
+    els.mobActImport?.addEventListener("click", () => {
+      els.mobileActionsDialog?.close();
+      els.vaultImportInput.click();
+    });
+    els.mobActCheck?.addEventListener("click", () => {
+      els.mobileActionsDialog?.close();
+      handleCheckAllVault();
+    });
+    els.mobActRename?.addEventListener("click", () => {
+      els.mobileActionsDialog?.close();
+      handleAutoNameAll();
+    });
+    els.mobActWorker?.addEventListener("click", () => {
+      els.mobileActionsDialog?.close();
+      openWorkerDialog();
+    });
 
     els.dashAddBtn.addEventListener("click", () => openCookieDialog("add"));
+    els.mobFabAdd?.addEventListener("click", () => openCookieDialog("add"));
     els.emptyAddBtn.addEventListener("click", () => openCookieDialog("add"));
     els.vaultImportBtn.addEventListener("click", () => {
       closeToolsPopover();
@@ -1449,30 +1642,54 @@
 
     els.inspTabQuick.addEventListener("click", switchToQuickPaste);
 
-    els.dashBackBtn.addEventListener("click", () => {
+    const exitMobileDetail = () => {
       state.mobileFocus = false;
       if (state.quickMode && !els.quickCookieInput.value.trim()) {
         state.quickMode = false;
       }
-      renderStudio();
-    });
+      renderStudio(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
 
-    els.inspEditBtn.addEventListener("click", () => {
+    els.dashBackBtn.addEventListener("click", exitMobileDetail);
+    els.mobileBackBtn?.addEventListener("click", exitMobileDetail);
+
+    els.mobTabDir?.addEventListener("click", exitMobileDetail);
+    els.mobTabSession?.addEventListener("click", () => {
+      state.quickMode = false;
+      state.mobileFocus = true;
+      renderStudio(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    els.mobTabQuick?.addEventListener("click", switchToQuickPaste);
+
+    const openEditSelected = () => {
       if (state.selectedId) openCookieDialog("edit", "", state.selectedId);
-    });
-
-    els.inspDeleteBtn.addEventListener("click", () => {
+    };
+    const openDeleteSelected = () => {
       const current = state.vault.find((c) => c.id === state.selectedId);
       if (!current) return;
       state.deletingId = current.id;
       els.deleteDialogCopy.textContent = `Remove "${formatCleanAccountTitle(current)}" permanently from your synced vault?`;
       els.deleteDialog.showModal();
       requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
-    });
+    };
+
+    els.inspEditBtn.addEventListener("click", openEditSelected);
+    els.mobileEditBtn?.addEventListener("click", openEditSelected);
+    els.inspDeleteBtn.addEventListener("click", openDeleteSelected);
+    els.mobileDeleteBtn?.addEventListener("click", openDeleteSelected);
 
     els.dashSearch.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
       renderStudio(true);
+    });
+
+    els.dashSearchClear?.addEventListener("click", () => {
+      els.dashSearch.value = "";
+      state.searchQuery = "";
+      renderStudio(true);
+      els.dashSearch.focus();
     });
 
     els.filterChips.forEach((chip) => {
@@ -1517,11 +1734,13 @@
     els.generateBtn.addEventListener("click", handleGenerate);
 
     /* Global File Drag & Drop + Light Dismiss Dialogs */
-    [els.cookieDialog, els.workerDialog, els.deleteDialog].forEach((dlg) => {
-      dlg.addEventListener("click", (e) => {
-        if (e.target === dlg) dlg.close();
+    [els.cookieDialog, els.workerDialog, els.deleteDialog, els.mobileActionsDialog]
+      .filter(Boolean)
+      .forEach((dlg) => {
+        dlg.addEventListener("click", (e) => {
+          if (e.target === dlg) dlg.close();
+        });
       });
-    });
 
     window.addEventListener("dragenter", (e) => {
       if (els.lockScreen && !els.lockScreen.hidden) return;
@@ -1688,7 +1907,13 @@
 
     filterLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.tierFiltersEl, ".filter-chip");
     modeLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.sessionModeSwitch, ".insp-tab");
+    mobileTabLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.mobileTabTrack, ".mob-tab");
     ledgerHighlightCtrl = window.LiquidGlass?.createLedgerHighlighter?.(els.cookieRows, els.ledgerSelectionPill);
+
+    syncResponsiveMount();
+    mobileMQ.addEventListener?.("change", syncResponsiveMount);
+    bindVisualViewportKeyboard();
+    bindMobileScrollChrome();
 
     const urlParamWorker = new URLSearchParams(window.location.search).get("worker");
     if (urlParamWorker) {
