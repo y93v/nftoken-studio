@@ -249,9 +249,11 @@ async function recordAuthFailure(env, ip) {
   return next;
 }
 
-async function clearAuthFailures(env, ip) {
+async function clearAuthFailures(env, ip, prevCount = 0) {
+  const hadMem = memoryRateMap.has(ip);
   memoryRateMap.delete(ip);
-  if (env?.COOKIES_KV && ip !== "unknown") {
+  /* Skip KV delete when there were no recorded failures to preserve daily KV free-tier quota */
+  if ((prevCount > 0 || hadMem) && env?.COOKIES_KV && ip !== "unknown") {
     try {
       await env.COOKIES_KV.delete(`ratelimit:auth:${ip}`);
     } catch {
@@ -266,16 +268,34 @@ async function checkRequestAuthorization(request, env) {
     return { ok: false, status: 503, error: "Passcode secret (PIN) is not set in Worker Settings." };
   }
   const ip = getClientIp(request);
-  if ((await getAuthFailCount(env, ip)) >= AUTH_MAX_ATTEMPTS) {
+  const now = Date.now();
+  const mem = memoryRateMap.get(ip);
+  if (mem && mem.expiresAt > now && mem.count >= AUTH_MAX_ATTEMPTS) {
     return { ok: false, status: 429, error: "Too many failed attempts. Try again in 15 minutes." };
   }
   const provided = request.headers.get("X-App-Pin") || "";
   const valid = await verifyPinConstantTime(provided, expected);
-  if (!valid) {
-    if (provided) await recordAuthFailure(env, ip);
-    return { ok: false, status: 401, error: "Unauthorized. Invalid passcode." };
+  if (valid) {
+    return { ok: true, status: 200 };
   }
-  return { ok: true, status: 200 };
+  if ((await getAuthFailCount(env, ip)) >= AUTH_MAX_ATTEMPTS) {
+    return { ok: false, status: 429, error: "Too many failed attempts. Try again in 15 minutes." };
+  }
+  if (provided) await recordAuthFailure(env, ip);
+  return { ok: false, status: 401, error: "Unauthorized. Invalid passcode." };
+}
+
+function hasVaultMetadataChanged(prev, next) {
+  if (!prev) return true;
+  return (
+    prev.name !== next.name ||
+    (prev.lastStatus || null) !== (next.lastStatus || null) ||
+    (prev.plan || null) !== (next.plan || null) ||
+    (prev.country || null) !== (next.country || null) ||
+    (prev.hasActiveSub ?? null) !== (next.hasActiveSub ?? null) ||
+    Boolean(prev.onHold) !== Boolean(next.onHold) ||
+    !prev.checkedAt
+  );
 }
 
 async function readVault(env) {
@@ -590,7 +610,8 @@ export default {
           );
         }
         const ip = getClientIp(request);
-        if ((await getAuthFailCount(env, ip)) >= AUTH_MAX_ATTEMPTS) {
+        const priorFails = await getAuthFailCount(env, ip);
+        if (priorFails >= AUTH_MAX_ATTEMPTS) {
           return jsonResponse(
             request,
             { ok: false, error: "Too many attempts. Locked for 15 minutes." },
@@ -615,7 +636,7 @@ export default {
             remaining > 0 ? 401 : 429
           );
         }
-        await clearAuthFailures(env, ip);
+        await clearAuthFailures(env, ip, priorFails);
         return jsonResponse(request, { ok: true, kvBound: Boolean(env?.COOKIES_KV) });
       }
 
@@ -918,7 +939,7 @@ export default {
             }
           }
 
-          items[targetIdx] = {
+          const nextItem = {
             ...curItem,
             name: nextName,
             lastStatus: status,
@@ -928,8 +949,12 @@ export default {
             hasActiveSub: probe.hasActiveSub,
             onHold: Boolean(probe.onHold),
           };
-          await writeVault(env, items);
-          updatedCookie = await sanitizeVaultItem(items[targetIdx]);
+          /* Only consume a KV write if account status, plan, country, or label actually changed */
+          if (hasVaultMetadataChanged(curItem, nextItem)) {
+            items[targetIdx] = nextItem;
+            await writeVault(env, items);
+          }
+          updatedCookie = await sanitizeVaultItem(nextItem);
         }
 
         return jsonResponse(request, {
@@ -974,8 +999,9 @@ export default {
         const checkedAt = new Date().toISOString();
 
         if (items && targetIdx !== -1) {
-          items[targetIdx] = {
-            ...items[targetIdx],
+          const curItem = items[targetIdx];
+          const nextItem = {
+            ...curItem,
             lastStatus: probe.alive ? "alive" : "dead",
             checkedAt,
             plan: probe.alive ? probe.plan : null,
@@ -983,7 +1009,11 @@ export default {
             hasActiveSub: probe.hasActiveSub,
             onHold: Boolean(probe.onHold),
           };
-          await writeVault(env, items);
+          /* Avoid burning daily KV write quota when generating a link for an unchanged account */
+          if (hasVaultMetadataChanged(curItem, nextItem)) {
+            items[targetIdx] = nextItem;
+            await writeVault(env, items);
+          }
         }
 
         if (!probe.alive) {
