@@ -22,7 +22,6 @@
   };
 
   const els = {
-    spatialCanvas: document.getElementById("spatial-canvas"),
     globalDropOverlay: document.getElementById("global-drop-overlay"),
     themeColorMeta: document.getElementById("theme-color-meta"),
 
@@ -49,16 +48,26 @@
     themeIconMoon: document.getElementById("theme-icon-moon"),
     lockAppBtn: document.getElementById("lock-app-btn"),
 
+    tierFiltersEl: document.getElementById("tier-filters"),
+    filterChips: Array.from(document.querySelectorAll("#tier-filters .filter-chip")),
+    countAll: document.getElementById("count-all"),
+    countPremium: document.getElementById("count-premium"),
+    countStandard: document.getElementById("count-standard"),
+    countBasic: document.getElementById("count-basic"),
+    countInactive: document.getElementById("count-inactive"),
+
     kpiTotal: document.getElementById("kpi-total"),
     kpiActive: document.getElementById("kpi-active"),
     kpiPremium: document.getElementById("kpi-premium"),
     kpiInactive: document.getElementById("kpi-inactive"),
+    inactiveSummary: document.getElementById("inactive-summary"),
     vaultPruneBtn: document.getElementById("vault-prune-btn"),
 
     dashSearch: document.getElementById("dash-search"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
     vaultRenameAllBtn: document.getElementById("vault-rename-all-btn"),
-    filterChips: Array.from(document.querySelectorAll("#tier-filters .filter-chip")),
+    ledgerContainer: document.getElementById("ledger-container"),
+    ledgerSelectionPill: document.getElementById("ledger-selection-pill"),
     cookieRows: document.getElementById("cookie-rows"),
     dashEmpty: document.getElementById("dash-empty"),
     emptyImportBtn: document.getElementById("empty-import-btn"),
@@ -66,6 +75,7 @@
 
     inspectorPane: document.getElementById("inspector-pane"),
     dashBackBtn: document.getElementById("dash-back-btn"),
+    sessionModeSwitch: document.getElementById("session-mode-switch"),
     inspTabAccount: document.getElementById("insp-tab-account"),
     inspTabQuick: document.getElementById("insp-tab-quick"),
     inspectorIdle: document.getElementById("inspector-idle"),
@@ -123,8 +133,10 @@
 
   let pinBuffer = "";
   let toastTimer = null;
-  let glCtrl = null;
   let dragDepth = 0;
+  let filterLensCtrl = null;
+  let modeLensCtrl = null;
+  let ledgerHighlightCtrl = null;
 
   const regionDisplayNames =
     typeof Intl !== "undefined" && Intl.DisplayNames
@@ -151,13 +163,12 @@
     const isLight = state.theme === "light";
     els.themeIconSun.toggleAttribute("hidden", isLight);
     els.themeIconMoon.toggleAttribute("hidden", !isLight);
-    els.themeColorMeta?.setAttribute("content", isLight ? "#F3F4F8" : "#08090C");
-    glCtrl?.update?.({ isLight });
+    els.themeColorMeta?.setAttribute("content", isLight ? "#EEF0F5" : "#08090C");
   }
 
   function toggleTheme() {
     applyTheme(state.theme === "dark" ? "light" : "dark");
-    showToast(state.theme === "light" ? "Light Theme" : "Dark Studio Theme");
+    showToast(state.theme === "light" ? "Light Appearance" : "Dark Appearance");
   }
 
   function formatRelativeDate(isoString) {
@@ -165,21 +176,21 @@
     const date = new Date(isoString);
     if (Number.isNaN(date.getTime())) return "Synced";
     const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-    if (diffSec < 60) return "Verified just now";
-    if (diffSec < 3600) return `Checked ${Math.floor(diffSec / 60)}m ago`;
-    if (diffSec < 86400) return `Checked ${Math.floor(diffSec / 3600)}h ago`;
-    return `Checked ${date.toLocaleDateString()}`;
+    if (diffSec < 60) return "Verified moments ago";
+    if (diffSec < 3600) return `Verified ${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `Verified ${Math.floor(diffSec / 3600)}h ago`;
+    return `Verified ${date.toLocaleDateString()}`;
   }
 
   function formatExpiry(expiresMs) {
-    if (!expiresMs) return "Single-use NFToken session";
+    if (!expiresMs) return "Single-use session";
     const d = new Date(Number(expiresMs));
-    if (Number.isNaN(d.getTime())) return "Single-use NFToken session";
-    return `Expires ${d.toLocaleString()}`;
+    if (Number.isNaN(d.getTime())) return "Single-use session";
+    return `Expires ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   }
 
   async function apiRequest(path, options = {}) {
-    if (!state.workerUrl) throw new Error("Configure your Cloudflare Worker URL first.");
+    if (!state.workerUrl) throw new Error("Configure your Cloud Endpoint URL first.");
     const headers = { ...(options.headers || {}) };
     if (state.pin) headers["X-App-Pin"] = state.pin;
     if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -194,22 +205,22 @@
   }
 
   function setWorkerIndicator(online, label) {
-    els.lockWorkerDot.className = `led-dot ${online ? "online" : "offline"}`;
+    els.lockWorkerDot.className = `status-dot ${online ? "online" : "offline"}`;
     els.lockWorkerLabel.textContent = label;
-    els.workerStatusDot.className = `led-dot ${online ? "online" : "offline"}`;
+    els.workerStatusDot.className = `status-dot ${online ? "online" : "offline"}`;
     els.workerStatusText.textContent = label;
   }
 
   async function refreshWorkerHealth() {
     if (!state.workerUrl) {
-      setWorkerIndicator(false, "No Worker");
+      setWorkerIndicator(false, "No Endpoint");
       return false;
     }
     try {
       const res = await fetch(`${state.workerUrl}/api/health`);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        setWorkerIndicator(true, data.kvBound ? "Cloud Synced" : "Bind KV");
+        setWorkerIndicator(true, data.kvBound ? "Synced" : "Bind KV");
         return true;
       }
     } catch {
@@ -219,9 +230,16 @@
     return false;
   }
 
-  /* ==================== PIN GATE ==================== */
+  /* ==================== PASSCODE GATE ==================== */
   function updatePinSlots() {
     els.pinSlots.forEach((slot, idx) => slot.classList.toggle("filled", idx < pinBuffer.length));
+  }
+
+  function pulseKeypadDigit(digit) {
+    const keyBtn = document.querySelector(`.gate-pad .pad-key[data-key="${digit}"]`);
+    if (!keyBtn) return;
+    keyBtn.classList.add("is-pressed");
+    setTimeout(() => keyBtn.classList.remove("is-pressed"), 140);
   }
 
   function triggerPinError(message) {
@@ -236,7 +254,7 @@
 
   async function attemptUnlock(pinToTry) {
     if (!state.workerUrl) {
-      triggerPinError("Configure your Cloudflare Worker URL first.");
+      triggerPinError("Configure your Cloud Endpoint first.");
       return;
     }
     try {
@@ -248,7 +266,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        triggerPinError(data.error || "Incorrect PIN.");
+        triggerPinError(data.error || "Incorrect passcode.");
         return;
       }
       state.pin = pinToTry;
@@ -258,7 +276,7 @@
       showWorkspace();
       await loadVault();
     } catch {
-      triggerPinError("Could not reach Worker. Verify URL.");
+      triggerPinError("Unable to reach endpoint. Verify URL.");
     }
   }
 
@@ -289,10 +307,10 @@
     els.lockScreen.hidden = true;
     els.appShell.hidden = false;
     refreshWorkerHealth();
-    renderStudio();
+    renderStudio(true);
   }
 
-  /* ==================== PLAN RANKING & COUNTRY FLAGS ==================== */
+  /* ==================== TIER NORMALIZATION & FLAGS ==================== */
   function decodeEscapesClient(raw) {
     if (!raw) return "";
     return String(raw)
@@ -387,7 +405,7 @@
   }
 
   function formatCleanAccountTitle(item) {
-    const rawName = decodeEscapesClient(String(item?.name || "Account")).trim();
+    const rawName = decodeEscapesClient(String(item?.name || "Profile")).trim();
     const m = rawName.match(/^(.*?)\s*·\s*([A-Za-z]{2}|[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF])(?:\s+(\d+))?$/);
     if (m) {
       const basePlan =
@@ -417,42 +435,39 @@
     box.className = "flag-box";
     const clean = String(cc || "").trim().toUpperCase();
     if (/^[A-Z]{2}$/.test(clean)) {
-      const isoLower = (clean === "UK" ? "GB" : clean).toLowerCase();
-      const emoji = countryCodeToFlagEmoji(clean);
+      const iso = clean === "UK" ? "GB" : clean;
       const img = document.createElement("img");
       img.className = "country-flag-img";
-      img.src = `https://flagcdn.com/w40/${isoLower}.png`;
-      img.alt = emoji || clean;
-      img.width = 22;
-      img.height = 16;
+      img.src = `https://flagcdn.com/w40/${iso.toLowerCase()}.png`;
+      img.alt = iso;
       img.loading = "lazy";
 
       const fb = document.createElement("span");
       fb.className = "country-flag-fallback";
-      fb.textContent = emoji || clean;
+      fb.textContent = iso;
       fb.toggleAttribute("hidden", true);
 
       img.addEventListener("error", () => {
         img.toggleAttribute("hidden", true);
         fb.toggleAttribute("hidden", false);
       });
-      box.title = resolveRegionName(clean);
+      box.title = resolveRegionName(iso);
       box.append(img, fb);
     } else {
       box.innerHTML =
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18"/><path d="M12 3a14.5 14.5 0 0 1 0 18"/></svg>';
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18"/><path d="M12 3a14.5 14.5 0 0 1 0 18"/></svg>';
     }
     return box;
   }
 
   function formatStatusBadgeLabel(item) {
-    if (item.lastStatus === "dead") return { cls: "status-tag is-rose", text: "Dead" };
-    if (item.lastStatus !== "alive") return { cls: "status-tag", text: "Unchecked" };
+    if (item.lastStatus === "dead") return { cls: "tier-indicator is-expired", text: "Expired" };
+    if (item.lastStatus !== "alive") return { cls: "tier-indicator", text: "Unverified" };
     const cleanPlan = normalizePlanLabelClient(item.plan);
     if (item.hasActiveSub === false) {
-      return { cls: "status-tag is-amber", text: item.onHold ? "On Hold" : "No Sub" };
+      return { cls: "tier-indicator is-warn", text: item.onHold ? "On Hold" : "Inactive" };
     }
-    return { cls: "status-tag is-emerald", text: cleanPlan || "Active" };
+    return { cls: "tier-indicator is-healthy", text: cleanPlan || "Active" };
   }
 
   function createStatusBadge(item) {
@@ -498,25 +513,31 @@
   function renderTelemetry() {
     const total = state.vault.length;
     const active = state.vault.filter((c) => c.lastStatus === "alive" && c.hasActiveSub !== false).length;
-    const premium = state.vault.filter(
-      (c) => c.lastStatus !== "dead" && c.hasActiveSub !== false && getPlanTierRank(c) === 10
-    ).length;
-    const inactive = state.vault.filter((c) => c.lastStatus === "dead" || c.hasActiveSub === false).length;
+    const premium = state.vault.filter((c) => matchesTierFilter(c, "premium")).length;
+    const standard = state.vault.filter((c) => matchesTierFilter(c, "standard")).length;
+    const basic = state.vault.filter((c) => matchesTierFilter(c, "basic")).length;
+    const inactive = state.vault.filter((c) => matchesTierFilter(c, "inactive")).length;
 
     els.kpiTotal.textContent = String(total);
     els.kpiActive.textContent = String(active);
     els.kpiPremium.textContent = String(premium);
     els.kpiInactive.textContent = String(inactive);
 
+    els.countAll.textContent = String(total);
+    els.countPremium.textContent = String(premium);
+    els.countStandard.textContent = String(standard);
+    els.countBasic.textContent = String(basic);
+    els.countInactive.textContent = String(inactive);
+
     if (inactive > 0) {
-      els.vaultPruneBtn.hidden = false;
+      els.inactiveSummary.hidden = false;
       els.vaultPruneBtn.textContent = `Clean (${inactive})`;
     } else {
-      els.vaultPruneBtn.hidden = true;
+      els.inactiveSummary.hidden = true;
     }
   }
 
-  /* ==================== STUDIO RENDERING ==================== */
+  /* ==================== WORKSPACE RENDERING ==================== */
   async function loadVault() {
     try {
       const data = await apiRequest("/api/cookies");
@@ -526,11 +547,11 @@
         state.selectedId = null;
         if (!state.quickMode) state.mobileFocus = false;
       }
-      renderStudio();
+      renderStudio(true);
     } catch (err) {
       if (err.status === 401) {
         showLockScreen();
-        triggerPinError("Session expired. Enter PIN again.");
+        triggerPinError("Session expired. Enter passcode again.");
         return;
       }
       showToast(err.message);
@@ -562,12 +583,12 @@
     }
     els.checkResultPill.className =
       status === "alive"
-        ? "status-tag is-emerald"
+        ? "tier-indicator is-healthy"
         : status === "warn"
-          ? "status-tag is-amber"
+          ? "tier-indicator is-warn"
           : status === "dead"
-            ? "status-tag is-rose"
-            : "status-tag";
+            ? "tier-indicator is-expired"
+            : "tier-indicator";
     els.checkResultPill.textContent = text;
     els.checkStatusWrap.hidden = false;
   }
@@ -599,7 +620,7 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function renderStudio() {
+  function renderStudio(immediateSprings = false) {
     renderTelemetry();
 
     const showMobileInsp = state.mobileFocus && (Boolean(state.selectedId) || state.quickMode);
@@ -618,78 +639,32 @@
 
     els.cookieRows.innerHTML = "";
     if (state.vault.length === 0) {
-      els.cookieRows.hidden = true;
+      els.ledgerContainer.hidden = true;
       els.dashEmpty.hidden = false;
     } else {
       els.dashEmpty.hidden = true;
-      els.cookieRows.hidden = false;
+      els.ledgerContainer.hidden = false;
 
       if (filtered.length === 0) {
         const emptyFilter = document.createElement("div");
-        emptyFilter.className = "empty-stage";
-        emptyFilter.style.gridColumn = "1 / -1";
-        emptyFilter.innerHTML = "<h3>No Matching Accounts</h3><p>Try clearing your search or switching tier filters.</p>";
+        emptyFilter.className = "session-idle";
+        emptyFilter.innerHTML =
+          "<h3>No Matching Profiles</h3><p>Try clearing your search query or switching the tier lens above.</p>";
         els.cookieRows.appendChild(emptyFilter);
       } else {
         for (const item of filtered) {
-          const card = document.createElement("div");
-          card.className = "account-card";
+          const row = document.createElement("div");
+          row.className = "ledger-row";
+          row.dataset.id = item.id;
           const isSelected = !state.quickMode && state.selectedId === item.id;
-          card.classList.toggle("is-selected", isSelected);
-          card.setAttribute("role", "option");
-          card.setAttribute("aria-selected", String(isSelected));
-          card.setAttribute("tabindex", "0");
+          row.classList.toggle("is-selected", isSelected);
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", String(isSelected));
+          row.setAttribute("tabindex", "0");
 
-          const top = document.createElement("div");
-          top.className = "card-top";
-          top.append(buildIdentityNode(item), createStatusBadge(item));
-
-          const foot = document.createElement("div");
-          foot.className = "card-foot";
-
-          const miniTools = document.createElement("div");
-          miniTools.className = "card-mini-tools";
-
-          const checkMini = document.createElement("button");
-          checkMini.type = "button";
-          checkMini.className = "mini-tool-btn";
-          checkMini.textContent = "Check";
-          checkMini.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            checkMini.disabled = true;
-            checkMini.textContent = "...";
-            try {
-              const res = await probeCookieStatus({ cookieId: item.id });
-              applyLocalCookieStatus(item.id, res);
-              renderStudio();
-              showToast(`${formatCleanAccountTitle(item)}: ${res.alive ? "Alive" : "Dead"}`);
-            } catch (err) {
-              showToast(err.message);
-            }
-          });
-
-          const editMini = document.createElement("button");
-          editMini.type = "button";
-          editMini.className = "mini-tool-btn";
-          editMini.textContent = "Edit";
-          editMini.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openCookieDialog("edit", "", item.id);
-          });
-
-          const delMini = document.createElement("button");
-          delMini.type = "button";
-          delMini.className = "mini-tool-btn is-del";
-          delMini.textContent = "Delete";
-          delMini.addEventListener("click", (e) => {
-            e.stopPropagation();
-            state.deletingId = item.id;
-            els.deleteDialogCopy.textContent = `Delete "${formatCleanAccountTitle(item)}" permanently from Cloudflare KV?`;
-            els.deleteDialog.showModal();
-          });
-
-          miniTools.append(checkMini, editMini, delMini);
-          foot.appendChild(miniTools);
+          const trailing = document.createElement("div");
+          trailing.className = "row-trailing";
+          trailing.appendChild(createStatusBadge(item));
 
           if (isSelected) {
             const chooseBtn = document.createElement("button");
@@ -700,38 +675,57 @@
               e.stopPropagation();
               openMobileInspector();
             });
-            foot.appendChild(chooseBtn);
-          } else {
-            const hint = document.createElement("span");
-            hint.className = "card-select-hint";
-            hint.textContent = "Select";
-            foot.appendChild(hint);
+            trailing.appendChild(chooseBtn);
           }
 
-          card.append(top, foot);
-          const onSelectCard = () => {
+          const chevron = document.createElement("span");
+          chevron.className = "row-chevron";
+          chevron.setAttribute("aria-hidden", "true");
+          chevron.innerHTML =
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+          trailing.appendChild(chevron);
+
+          row.append(buildIdentityNode(item), trailing);
+
+          const onSelectRow = () => {
             if (state.selectedId !== item.id || state.quickMode) {
               state.quickMode = false;
               state.selectedId = item.id;
               state.lastLinks = null;
               setCheckPill(null, "");
-              renderStudio();
+              renderStudio(false);
             }
           };
-          card.addEventListener("click", onSelectCard);
-          card.addEventListener("keydown", (e) => {
+
+          row.addEventListener("click", onSelectRow);
+          row.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              onSelectCard();
+              onSelectRow();
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const rows = Array.from(els.cookieRows.querySelectorAll(".ledger-row"));
+              const idx = rows.indexOf(row);
+              const next = rows[idx + (e.key === "ArrowDown" ? 1 : -1)];
+              if (next) {
+                next.focus();
+                next.click();
+              }
             }
           });
 
-          els.cookieRows.appendChild(card);
+          els.cookieRows.appendChild(row);
         }
       }
     }
 
     renderInspector();
+
+    requestAnimationFrame(() => {
+      filterLensCtrl?.sync(immediateSprings);
+      modeLensCtrl?.sync(immediateSprings);
+      ledgerHighlightCtrl?.sync(immediateSprings);
+    });
   }
 
   function renderInspector() {
@@ -756,7 +750,13 @@
       els.quickDrawer.hidden = true;
       els.dashChosenCard.hidden = false;
       els.dashChosenSummary.innerHTML = "";
-      els.dashChosenSummary.append(buildIdentityNode(chosen), createStatusBadge(chosen));
+      els.dashChosenSummary.appendChild(buildIdentityNode(chosen));
+      if (!els.checkStatusWrap || els.checkStatusWrap.hidden) {
+        const badge = formatStatusBadgeLabel(chosen);
+        els.checkResultPill.className = badge.cls;
+        els.checkResultPill.textContent = `${badge.text} · Ready for Handoff`;
+        els.checkStatusWrap.hidden = false;
+      }
     }
 
     if (state.lastLinks) {
@@ -773,7 +773,7 @@
     }
   }
 
-  /* ==================== API ACTIONS ==================== */
+  /* ==================== API OPERATIONS ==================== */
   async function probeCookieStatus(payload) {
     try {
       return await apiRequest("/api/check", {
@@ -799,7 +799,7 @@
     if (state.quickMode) {
       const rawCookie = els.quickCookieInput.value.trim();
       if (!rawCookie) {
-        showToast("Paste a cookie payload first");
+        showToast("Paste a session payload first");
         return null;
       }
       return { rawCookie };
@@ -807,7 +807,7 @@
     if (state.selectedId) {
       return { cookieId: state.selectedId };
     }
-    showToast("Select an account first");
+    showToast("Select a profile first");
     return null;
   }
 
@@ -818,30 +818,30 @@
     const labelSpan = els.checkBtn.querySelector("span");
     const prevText = labelSpan.textContent;
     els.checkBtn.disabled = true;
-    labelSpan.textContent = "Checking…";
-    setCheckPill("checking", "Verifying session…");
+    labelSpan.textContent = "Verifying…";
+    setCheckPill("checking", "Verifying session health…");
 
     try {
       const res = await probeCookieStatus(payload);
       if (payload.cookieId) {
         applyLocalCookieStatus(payload.cookieId, res);
-        renderStudio();
       }
       if (!res.alive) {
-        setCheckPill("dead", "Expired or Invalid Cookie");
-        showToast("Cookie is dead or expired");
+        setCheckPill("dead", "Expired Session");
+        showToast("Session is expired");
       } else if (res.hasActiveSub === false) {
         const cleanPlan = normalizePlanLabelClient(res.plan);
-        const detail = res.onHold ? "On Hold" : cleanPlan || "No Active Plan";
-        setCheckPill("warn", `No Active Sub · ${detail}`);
+        const detail = res.onHold ? "Payment on Hold" : cleanPlan || "No Active Plan";
+        setCheckPill("warn", `Inactive · ${detail}`);
         showToast(`No active plan (${detail})`);
       } else {
         const cleanPlan = normalizePlanLabelClient(res.plan);
         const region = resolveRegionName(res.country);
-        const parts = ["Session Alive", cleanPlan, region].filter(Boolean);
+        const parts = ["Verified Active", cleanPlan, region].filter(Boolean);
         setCheckPill("alive", parts.join(" · "));
         showToast(parts.join(" · "));
       }
+      if (payload.cookieId) renderStudio();
     } catch (err) {
       setCheckPill("dead", err.message);
       showToast(err.message);
@@ -858,7 +858,7 @@
     const labelSpan = els.generateBtn.querySelector("span");
     const prevText = labelSpan.textContent;
     els.generateBtn.disabled = true;
-    labelSpan.textContent = "Generating…";
+    labelSpan.textContent = "Creating Session…";
 
     try {
       const result = await apiRequest("/api/generate", {
@@ -869,13 +869,13 @@
       if (payload.cookieId) {
         applyLocalCookieStatus(payload.cookieId, { status: "alive" });
       }
-      setCheckPill("alive", "Token Active · Ready to Launch");
+      setCheckPill("alive", "Session Ready · Single-Use Handoff");
       renderStudio();
-      showToast("Sign-in links generated");
+      showToast("Sign-in session created");
     } catch (err) {
       if (payload.cookieId && err.status === 400) {
         applyLocalCookieStatus(payload.cookieId, { status: "dead", hasActiveSub: false });
-        setCheckPill("dead", "Cookie Dead · Expired Session");
+        setCheckPill("dead", "Session Expired");
         renderStudio();
       }
       showToast(err.message);
@@ -889,16 +889,16 @@
   let checkAllRunning = false;
 
   async function handleCheckAllVault() {
+    const span = els.vaultCheckAllBtn.querySelector("span");
     if (checkAllRunning) {
       checkAllAborted = true;
-      els.vaultCheckAllBtn.querySelector("span").textContent = "Stopping…";
+      span.textContent = "Stopping…";
       return;
     }
     if (state.vault.length === 0) {
-      showToast("No saved accounts to check");
+      showToast("No stored profiles to verify");
       return;
     }
-    const span = els.vaultCheckAllBtn.querySelector("span");
     const prev = span.textContent;
     checkAllRunning = true;
     checkAllAborted = false;
@@ -919,7 +919,7 @@
         applyLocalCookieStatus(item.id, res);
         renderStudio();
       }
-      showToast(`Active: ${aliveActive} · No Sub: ${noSub} · Dead: ${dead}`);
+      showToast(`Active: ${aliveActive} · Inactive: ${noSub} · Expired: ${dead}`);
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -934,8 +934,8 @@
     const flag = countryCodeToFlagEmoji(c) || c;
     if (p && flag) return `${p} · ${flag}`;
     if (p) return p;
-    if (flag) return `Account · ${flag}`;
-    return "Account";
+    if (flag) return `Profile · ${flag}`;
+    return "Profile";
   }
 
   let autoNameAborted = false;
@@ -949,7 +949,7 @@
       return;
     }
     if (state.vault.length === 0) {
-      showToast("No saved accounts to auto-name");
+      showToast("No stored profiles to normalize");
       return;
     }
 
@@ -992,7 +992,7 @@
               const base =
                 item.plan || item.country
                   ? formatSmartBaseClient(item.plan, item.country)
-                  : "Dead";
+                  : "Expired";
               let n = 1;
               while (used.has(`${base} ${n}`.toLowerCase())) n += 1;
               nextName = `${base} ${n}`;
@@ -1012,7 +1012,7 @@
         }
         renderStudio();
         showToast(
-          renamedCount > 0 ? `Auto-named ${renamedCount} account(s)` : "All accounts already cleanly named"
+          renamedCount > 0 ? `Normalized ${renamedCount} profile(s)` : "All profiles already normalized"
         );
       }
     } catch (err) {
@@ -1026,15 +1026,11 @@
   async function importCookieFiles(fileList) {
     const files = Array.from(fileList || []).filter((f) => f && f.size < 2 * 1024 * 1024);
     if (files.length === 0) {
-      showToast("No valid cookie files selected");
+      showToast("No valid files selected");
       return;
     }
 
-    const span = els.vaultImportBtn.querySelector("span");
-    const prevText = span ? span.textContent : "";
     els.vaultImportBtn.disabled = true;
-    if (span) span.textContent = `${files.length}…`;
-
     try {
       const items = await Promise.all(
         files.map(async (f) => ({
@@ -1077,13 +1073,12 @@
         }
       }
 
-      renderStudio();
+      renderStudio(true);
       showToast(`Imported ${added} (${dup} duplicate, ${inv} invalid)`);
     } catch (err) {
       showToast(err.message);
     } finally {
       els.vaultImportBtn.disabled = false;
-      if (span) span.textContent = prevText;
       els.vaultImportInput.value = "";
     }
   }
@@ -1091,7 +1086,7 @@
   async function handlePruneInactive() {
     const targets = state.vault.filter((c) => c.lastStatus === "dead" || c.hasActiveSub === false);
     if (targets.length === 0) {
-      showToast("No dead or unsubscribed accounts to clean");
+      showToast("No inactive profiles to clean");
       return;
     }
     els.vaultPruneBtn.disabled = true;
@@ -1102,21 +1097,21 @@
         const res = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
         state.vault = Array.isArray(res.cookies) ? res.cookies : state.vault;
         state.vault.sort(compareCookiesByRank);
-        showToast(`Cleaned ${res.removedCount || targets.length} inactive account(s)`);
+        showToast(`Cleaned ${res.removedCount || targets.length} inactive profile(s)`);
       } catch (err) {
         if (err.status !== 404) throw err;
         for (const t of targets) {
           await apiRequest(`/api/cookies/${encodeURIComponent(t.id)}`, { method: "DELETE" });
         }
         await loadVault();
-        showToast(`Cleaned ${targets.length} inactive account(s)`);
+        showToast(`Cleaned ${targets.length} inactive profile(s)`);
       }
       if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
         state.selectedId = null;
         if (!state.quickMode) state.mobileFocus = false;
       }
       state.lastLinks = null;
-      renderStudio();
+      renderStudio(true);
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1125,7 +1120,7 @@
     }
   }
 
-  /* ==================== DUPLICATE HASHING & DIALOGS ==================== */
+  /* ==================== DUPLICATE DETECTION & DIALOGS ==================== */
   function extractNetflixIdClient(rawInput) {
     const text = String(rawInput || "").trim();
     if (!text) return "";
@@ -1213,7 +1208,7 @@
     const nid = extractNetflixIdClient(trimmed);
     if (!nid) {
       statusEl.className = "feedback-msg is-error";
-      statusEl.textContent = "No valid NetflixId detected in pasted text.";
+      statusEl.textContent = "No valid session identifier detected in input.";
       statusEl.hidden = false;
       return;
     }
@@ -1227,10 +1222,10 @@
     const existing = state.vault.find((c) => c.id !== excludeId && c.fingerprint === hash);
     if (existing) {
       statusEl.className = "feedback-msg is-warning";
-      statusEl.textContent = `Already saved in vault as "${formatCleanAccountTitle(existing)}".`;
+      statusEl.textContent = `Already stored as "${formatCleanAccountTitle(existing)}".`;
     } else {
       statusEl.className = "feedback-msg is-success";
-      statusEl.textContent = "New cookie — not stored in vault yet.";
+      statusEl.textContent = "Unique profile — ready to save.";
     }
     statusEl.hidden = false;
   }
@@ -1242,19 +1237,19 @@
     if (mode === "edit") {
       const current = state.vault.find((c) => c.id === editId);
       if (!current) return;
-      els.cookieDialogTitle.textContent = "Edit Account";
+      els.cookieDialogTitle.textContent = "Edit Profile";
       els.cookieNameInput.required = true;
-      els.cookieNameInput.placeholder = "Account label";
+      els.cookieNameInput.placeholder = "Profile label";
       els.cookieNameInput.value = current.name;
       els.cookieValueInput.value = "";
-      els.cookieValueHint.textContent = "Leave cookie data blank to keep the existing stored cookie.";
+      els.cookieValueHint.textContent = "Leave session data blank to keep the existing stored data.";
     } else {
-      els.cookieDialogTitle.textContent = "Add Account Cookie";
+      els.cookieDialogTitle.textContent = "Add Profile";
       els.cookieNameInput.required = false;
-      els.cookieNameInput.placeholder = "Auto: Plan · Country (leave blank)";
+      els.cookieNameInput.placeholder = "Auto: Tier · Region (leave blank)";
       els.cookieNameInput.value = "";
       els.cookieValueInput.value = prefillRaw;
-      els.cookieValueHint.textContent = "Supports Cookie-Editor JSON, Netscape format, Cookie header, or raw NetflixId.";
+      els.cookieValueHint.textContent = "Supports JSON export, Netscape format, Cookie header, or raw value.";
     }
 
     updateDuplicateIndicator(els.cookieValueInput.value, els.cookieDuplicateStatus, state.editingId);
@@ -1273,7 +1268,7 @@
     feedbackEl.hidden = false;
     if (!candidate) {
       feedbackEl.className = "feedback-msg is-error";
-      feedbackEl.textContent = "Enter a valid Worker URL.";
+      feedbackEl.textContent = "Enter a valid endpoint URL.";
       return;
     }
     feedbackEl.className = "feedback-msg";
@@ -1284,14 +1279,14 @@
       if (res.ok && data.ok) {
         feedbackEl.className = "feedback-msg is-success";
         feedbackEl.textContent = data.kvBound
-          ? "Connected — COOKIES_KV is bound and ready."
-          : "Worker reachable, but COOKIES_KV is not bound yet.";
+          ? "Connected — KV storage bound and ready."
+          : "Endpoint reachable, but KV namespace is unbound.";
       } else {
         throw new Error("Invalid response");
       }
     } catch {
       feedbackEl.className = "feedback-msg is-error";
-      feedbackEl.textContent = "Unable to reach Worker URL.";
+      feedbackEl.textContent = "Unable to reach endpoint URL.";
     }
   }
 
@@ -1326,6 +1321,7 @@
       if (!els.lockScreen.hidden && !els.workerDialog.open) {
         if (/^[0-9]$/.test(e.key)) {
           e.preventDefault();
+          pulseKeypadDigit(e.key);
           handlePinDigit(e.key);
         } else if (e.key === "Backspace") {
           e.preventDefault();
@@ -1395,19 +1391,19 @@
       const current = state.vault.find((c) => c.id === state.selectedId);
       if (!current) return;
       state.deletingId = current.id;
-      els.deleteDialogCopy.textContent = `Delete "${formatCleanAccountTitle(current)}" permanently from Cloudflare KV?`;
+      els.deleteDialogCopy.textContent = `Remove "${formatCleanAccountTitle(current)}" permanently from your synced vault?`;
       els.deleteDialog.showModal();
     });
 
     els.dashSearch.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
-      renderStudio();
+      renderStudio(true);
     });
 
     els.filterChips.forEach((chip) => {
       chip.addEventListener("click", () => {
         state.tierFilter = chip.dataset.filter;
-        renderStudio();
+        renderStudio(false);
       });
     });
 
@@ -1499,12 +1495,12 @@
       const rawCookie = els.cookieValueInput.value.trim();
 
       if (state.editingId && !name) {
-        els.cookieFormError.textContent = "Please enter an account label.";
+        els.cookieFormError.textContent = "Please enter a profile label.";
         els.cookieFormError.hidden = false;
         return;
       }
       if (!state.editingId && !rawCookie) {
-        els.cookieFormError.textContent = "Please paste the cookie data.";
+        els.cookieFormError.textContent = "Please paste the session data.";
         els.cookieFormError.hidden = false;
         return;
       }
@@ -1512,7 +1508,7 @@
       const prevBtnText = els.cookieSaveSubmit.textContent;
       els.cookieSaveSubmit.disabled = true;
       if (!state.editingId && !name) {
-        els.cookieSaveSubmit.textContent = "Detecting Plan & Saving…";
+        els.cookieSaveSubmit.textContent = "Detecting Tier & Saving…";
       }
 
       try {
@@ -1532,7 +1528,7 @@
         state.quickMode = false;
         state.selectedId = saved.cookie.id;
         state.lastLinks = null;
-        showToast(state.editingId ? "Account updated" : `Saved as "${formatCleanAccountTitle(saved.cookie)}"`);
+        showToast(state.editingId ? "Profile updated" : `Saved as "${formatCleanAccountTitle(saved.cookie)}"`);
         await loadVault();
       } catch (err) {
         els.cookieFormError.textContent = err.message;
@@ -1555,7 +1551,7 @@
           state.lastLinks = null;
         }
         state.deletingId = null;
-        showToast("Account deleted");
+        showToast("Profile removed");
         await loadVault();
       } catch (err) {
         showToast(err.message);
@@ -1576,7 +1572,7 @@
       localStorage.setItem(STORAGE_WORKER, candidate);
       els.workerDialog.close();
       await refreshWorkerHealth();
-      showToast("Worker endpoint saved");
+      showToast("Endpoint saved");
       if (state.pin) await loadVault();
     });
 
@@ -1591,7 +1587,7 @@
           document.execCommand("copy");
         }
         const prev = btn.textContent;
-        btn.textContent = "Copied";
+        btn.textContent = "Copied ✓";
         showToast("Link copied to clipboard");
         setTimeout(() => {
           btn.textContent = prev;
@@ -1600,48 +1596,34 @@
     });
   }
 
+  /* ==================== BOOTSTRAP ==================== */
   async function init() {
+    window.LiquidGlass?.init?.();
+    filterLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.tierFiltersEl, ".filter-chip");
+    modeLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.sessionModeSwitch, ".insp-tab");
+    ledgerHighlightCtrl = window.LiquidGlass?.createLedgerHighlighter?.(els.cookieRows, els.ledgerSelectionPill);
+
     const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    glCtrl = window.mountSpatialBackdrop?.(els.spatialCanvas, {
-      isLight: savedTheme === "light",
-      reducedMotion,
-    });
     applyTheme(savedTheme);
 
-    const urlParams = new URLSearchParams(window.location.search);
-    const paramWorker = normalizeWorkerUrl(urlParams.get("worker"));
-    if (paramWorker) {
-      localStorage.setItem(STORAGE_WORKER, paramWorker);
-      urlParams.delete("worker");
-      const q = urlParams.toString();
-      window.history.replaceState({}, "", `${window.location.pathname}${q ? `?${q}` : ""}${window.location.hash}`);
+    const urlParamWorker = new URLSearchParams(window.location.search).get("worker");
+    if (urlParamWorker) {
+      state.workerUrl = normalizeWorkerUrl(urlParamWorker);
+      localStorage.setItem(STORAGE_WORKER, state.workerUrl);
+    } else {
+      state.workerUrl = normalizeWorkerUrl(localStorage.getItem(STORAGE_WORKER) || DEFAULT_WORKER_URL);
     }
 
-    state.workerUrl = normalizeWorkerUrl(localStorage.getItem(STORAGE_WORKER) || DEFAULT_WORKER_URL);
     bindEvents();
 
     const cachedPin = sessionStorage.getItem(SESSION_PIN);
     if (cachedPin && state.workerUrl) {
-      try {
-        const res = await fetch(`${state.workerUrl}/api/auth/verify`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin: cachedPin }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.ok) {
-          state.pin = cachedPin;
-          showWorkspace();
-          await loadVault();
-          return;
-        }
-      } catch {
-        // Fall back to lock gate.
-      }
+      state.pin = cachedPin;
+      showWorkspace();
+      await loadVault();
+    } else {
+      showLockScreen();
     }
-
-    showLockScreen();
   }
 
   init();

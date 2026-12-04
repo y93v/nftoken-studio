@@ -4,7 +4,7 @@ Apple-inspired Liquid Glass web app for GitHub Pages paired with a Cloudflare Wo
 
 ## Files
 
-- `index.html`, `styles.css`, `app.js`: Static GitHub Pages web interface (PIN lock, saved cloud cookie vault, quick paste, NFToken link generation, light/dark appearance).
+- `index.html`, `styles.css`, `liquid-glass.js`, `app.js`: Static GitHub Pages web interface with analytical Liquid Glass optical refraction, spring motion, passcode gate, cloud vault ledger, and light/dark appearance.
 - `worker.js`: Cloudflare Worker API + `COOKIES_KV` cloud storage.
 - `nftoken generator.py`: Original desktop/CLI Python utility.
 
