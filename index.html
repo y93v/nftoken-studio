@@ -3,174 +3,165 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#090A0D" id="theme-color-meta" />
+    <meta name="theme-color" content="#1D2129" id="theme-color-meta" />
     <title>NFToken — Session Vault</title>
-    <link rel="stylesheet" href="styles.css?v=15" />
+    <link rel="stylesheet" href="styles.css?v=16" />
   </head>
   <body>
-    <!-- Architectural Studio Light Environment -->
-    <div class="studio-environment" aria-hidden="true"></div>
+    <!-- Original Sculpted Neutral Architectural Canvas -->
+    <canvas id="studio-backdrop" class="studio-backdrop" aria-hidden="true"></canvas>
 
-    <!-- Global File Drag & Drop Optical Sheet -->
+    <!-- Global File Drag & Drop Liquid Glass Sheet -->
     <div id="global-drop-overlay" class="drop-overlay" hidden>
-      <div class="drop-sheet" data-lg-rim>
-        <div class="optical-emblem" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v12" />
-            <path d="m7 8 5-5 5 5" />
-            <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-          </svg>
+      <div class="drop-sheet lg-material" data-lg="sheet">
+        <div class="lg-content drop-sheet-inner">
+          <div class="optical-emblem" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" x2="12" y1="3" y2="15" />
+            </svg>
+          </div>
+          <h3>Drop Profiles to Import</h3>
+          <p>Release <code>.json</code> or <code>.txt</code> files anywhere to import and deduplicate automatically.</p>
         </div>
-        <h3>Drop Profiles to Import</h3>
-        <p>Release <code>.json</code> or <code>.txt</code> files anywhere to import and deduplicate automatically.</p>
       </div>
     </div>
 
     <div class="app-root">
       <!-- ==================== PASSCODE GATE ==================== -->
       <section id="lock-screen" class="lock-stage" aria-labelledby="lock-title">
-        <div class="gate-card" data-lg-rim>
-          <header class="gate-header">
-            <div class="optical-emblem" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="4" y="11" width="16" height="10" rx="3" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-              </svg>
+        <div class="gate-card lg-material" data-lg="gate">
+          <div class="lg-content gate-inner">
+            <header class="gate-header">
+              <div class="optical-emblem" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </div>
+              <h1 id="lock-title">Session Vault</h1>
+              <p class="gate-subtitle">Enter 4-digit passcode</p>
+            </header>
+
+            <div id="pin-dots" class="pin-slots" role="status" aria-label="Passcode digits entered">
+              <div class="pin-slot"><span></span></div>
+              <div class="pin-slot"><span></span></div>
+              <div class="pin-slot"><span></span></div>
+              <div class="pin-slot"><span></span></div>
             </div>
-            <h1 id="lock-title">Session Vault</h1>
-            <p class="gate-subtitle">Enter 4-digit passcode to unlock</p>
-          </header>
 
-          <div id="pin-dots" class="pin-slots" role="status" aria-label="Passcode digits entered">
-            <div class="pin-slot"><span></span></div>
-            <div class="pin-slot"><span></span></div>
-            <div class="pin-slot"><span></span></div>
-            <div class="pin-slot"><span></span></div>
+            <p id="lock-error" class="feedback-msg is-error" role="alert" hidden></p>
+
+            <div class="gate-pad" role="group" aria-label="Numeric Passcode Keypad">
+              <button type="button" class="pad-key" data-key="1"><span>1</span></button>
+              <button type="button" class="pad-key" data-key="2"><span>2</span></button>
+              <button type="button" class="pad-key" data-key="3"><span>3</span></button>
+              <button type="button" class="pad-key" data-key="4"><span>4</span></button>
+              <button type="button" class="pad-key" data-key="5"><span>5</span></button>
+              <button type="button" class="pad-key" data-key="6"><span>6</span></button>
+              <button type="button" class="pad-key" data-key="7"><span>7</span></button>
+              <button type="button" class="pad-key" data-key="8"><span>8</span></button>
+              <button type="button" class="pad-key" data-key="9"><span>9</span></button>
+              <button type="button" class="pad-key pad-key-aux" data-action="clear" aria-label="Reset passcode">Reset</button>
+              <button type="button" class="pad-key" data-key="0"><span>0</span></button>
+              <button type="button" class="pad-key pad-key-aux" data-action="backspace" aria-label="Delete last digit">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z" />
+                  <path d="m12 9 6 6" />
+                  <path d="m18 9-6 6" />
+                </svg>
+              </button>
+            </div>
+
+            <footer class="gate-footer">
+              <button id="lock-worker-btn" class="quiet-link-btn" type="button">
+                <span id="lock-worker-dot" class="status-dot"></span>
+                <span id="lock-worker-label">Checking…</span>
+              </button>
+              <button id="lock-theme-btn" class="quiet-link-btn" type="button">Appearance</button>
+            </footer>
           </div>
-
-          <p id="lock-error" class="feedback-msg is-error" role="alert" hidden></p>
-
-          <div class="gate-pad" role="group" aria-label="Numeric Passcode Keypad">
-            <button type="button" class="pad-key" data-key="1"><span>1</span></button>
-            <button type="button" class="pad-key" data-key="2"><span>2</span></button>
-            <button type="button" class="pad-key" data-key="3"><span>3</span></button>
-            <button type="button" class="pad-key" data-key="4"><span>4</span></button>
-            <button type="button" class="pad-key" data-key="5"><span>5</span></button>
-            <button type="button" class="pad-key" data-key="6"><span>6</span></button>
-            <button type="button" class="pad-key" data-key="7"><span>7</span></button>
-            <button type="button" class="pad-key" data-key="8"><span>8</span></button>
-            <button type="button" class="pad-key" data-key="9"><span>9</span></button>
-            <button type="button" class="pad-key pad-key-aux" data-action="clear" aria-label="Reset passcode">Reset</button>
-            <button type="button" class="pad-key" data-key="0"><span>0</span></button>
-            <button type="button" class="pad-key pad-key-aux" data-action="backspace" aria-label="Delete last digit">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z" />
-                <path d="m18 9-6 6" />
-                <path d="m12 9 6 6" />
-              </svg>
-            </button>
-          </div>
-
-          <footer class="gate-footer">
-            <button id="lock-worker-btn" class="quiet-link-btn" type="button">
-              <span id="lock-worker-dot" class="status-dot"></span>
-              <span id="lock-worker-label">Checking…</span>
-            </button>
-            <button id="lock-theme-btn" class="quiet-link-btn" type="button">Appearance</button>
-          </footer>
         </div>
       </section>
 
       <!-- ==================== MAIN APPLICATION WORKSPACE ==================== -->
       <div id="app-shell" class="workspace-shell" hidden>
-        <!-- Floating Liquid Glass Command Capsule -->
+        <!-- De-Crowded Floating Liquid Glass Command Capsule -->
         <header class="command-dock-wrap">
-          <div class="command-dock" data-lg-rim>
-            <div class="dock-brand">
-              <span class="brand-wordmark">NFToken</span>
-              <button id="status-sync-btn" class="sync-pill" type="button" title="Cloudflare Worker Endpoint">
-                <span id="worker-status-dot" class="status-dot"></span>
-                <span id="worker-status-text">Synced</span>
-              </button>
-            </div>
+          <div class="command-dock lg-material" data-lg="dock">
+            <div class="lg-content command-dock-inner">
+              <div class="dock-brand">
+                <span class="brand-wordmark">NFToken</span>
+                <button id="status-sync-btn" class="sync-pill" type="button" title="Cloud Endpoint Settings">
+                  <span id="worker-status-dot" class="status-dot"></span>
+                  <span id="worker-status-text">Synced</span>
+                </button>
+              </div>
 
-            <nav id="tier-filters" class="segmented-lens filter-lens" aria-label="Subscription tier filter">
-              <button type="button" class="filter-chip is-active" data-filter="all">
-                <span>All</span><small id="count-all">0</small>
-              </button>
-              <button type="button" class="filter-chip" data-filter="premium">
-                <span>Premium</span><small id="count-premium">0</small>
-              </button>
-              <button type="button" class="filter-chip" data-filter="standard">
-                <span>Standard</span><small id="count-standard">0</small>
-              </button>
-              <button type="button" class="filter-chip" data-filter="basic">
-                <span>Compact</span><small id="count-basic">0</small>
-              </button>
-              <button type="button" class="filter-chip" data-filter="inactive">
-                <span>Inactive</span><small id="count-inactive">0</small>
-              </button>
-            </nav>
+              <nav id="tier-filters" class="segmented-lens filter-lens" aria-label="Subscription tier filter">
+                <button type="button" class="filter-chip is-active" data-filter="all">
+                  <span>All</span><small id="count-all">0</small>
+                </button>
+                <button type="button" class="filter-chip" data-filter="premium">
+                  <span>Premium</span><small id="count-premium">0</small>
+                </button>
+                <button type="button" class="filter-chip" data-filter="standard">
+                  <span>Standard</span><small id="count-standard">0</small>
+                </button>
+                <button type="button" class="filter-chip" data-filter="basic">
+                  <span>Compact</span><small id="count-basic">0</small>
+                </button>
+                <button type="button" class="filter-chip" data-filter="inactive">
+                  <span>Inactive</span><small id="count-inactive">0</small>
+                </button>
+              </nav>
 
-            <div class="dock-actions">
-              <input id="vault-import-input" type="file" multiple accept=".txt,.json,.cookie,.cookies" hidden />
+              <div class="dock-actions">
+                <input id="vault-import-input" type="file" multiple accept=".txt,.json,.cookie,.cookies" hidden />
 
-              <button id="nav-quick-btn" class="glass-icon-btn" type="button" title="Quick One-Time Session" aria-label="Quick One-Time Session">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-                  <rect x="8" y="2" width="8" height="4" rx="1.2" />
-                </svg>
-              </button>
+                <button id="theme-toggle-btn" class="glass-icon-btn" type="button" title="Switch Appearance" aria-label="Switch Appearance">
+                  <svg id="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2" /><path d="M12 20v2" />
+                    <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                    <path d="M2 12h2" /><path d="M20 12h2" />
+                    <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+                  </svg>
+                  <svg id="theme-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden>
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                  </svg>
+                </button>
 
-              <button id="vault-import-btn" class="glass-icon-btn" type="button" title="Import Files" aria-label="Import Files">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v12" />
-                  <path d="m7 8 5-5 5 5" />
-                  <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-                </svg>
-              </button>
+                <button id="lock-app-btn" class="glass-icon-btn" type="button" title="Lock Vault" aria-label="Lock Vault">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </button>
 
-              <button id="theme-toggle-btn" class="glass-icon-btn" type="button" title="Switch Appearance" aria-label="Switch Appearance">
-                <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2" /><path d="M12 20v2" />
-                  <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-                  <path d="M2 12h2" /><path d="M20 12h2" />
-                  <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
-                </svg>
-                <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
-                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-                </svg>
-              </button>
-
-              <button id="lock-app-btn" class="glass-icon-btn" type="button" title="Lock Vault" aria-label="Lock Vault">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="4" y="11" width="16" height="10" rx="2.5" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-              </button>
-
-              <button id="dash-add-btn" class="btn-sculpted btn-dock-add" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                  <path d="M12 5v14" /><path d="M5 12h14" />
-                </svg>
-                <span>Add<span class="hide-compact"> Profile</span></span>
-              </button>
+                <button id="dash-add-btn" class="btn-sculpted btn-dock-add" type="button">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M5 12h14" /><path d="M12 5v14" />
+                  </svg>
+                  <span>New<span class="hide-compact"> Profile</span></span>
+                </button>
+              </div>
             </div>
           </div>
         </header>
 
-        <!-- Editorial Stage -->
+        <!-- Spacious Editorial Stage -->
         <main class="editorial-stage">
-          <section class="editorial-header" aria-label="Vault overview and tools">
+          <section class="editorial-header" aria-label="Directory summary and search">
             <div class="editorial-title-block">
-              <h2>Profiles</h2>
+              <h2>Directory</h2>
               <p class="telemetry-line">
                 <span><strong id="kpi-total">0</strong> stored</span>
                 <span class="telemetry-sep" aria-hidden="true"></span>
-                <span><strong id="kpi-active">0</strong> active ready</span>
+                <span><strong id="kpi-active">0</strong> active</span>
                 <span class="telemetry-sep" aria-hidden="true"></span>
-                <span><strong id="kpi-premium">0</strong> Ultra HD</span>
+                <span><strong id="kpi-premium">0</strong> Ultra 4K</span>
                 <span id="inactive-summary" class="inactive-inline" hidden>
                   <span class="telemetry-sep" aria-hidden="true"></span>
                   <span><strong id="kpi-inactive">0</strong> inactive</span>
@@ -181,33 +172,61 @@
 
             <div class="editorial-toolbar">
               <div class="search-capsule">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="11" cy="11" r="7.5" /><path d="m20 20-3.6-3.6" />
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
                 </svg>
                 <input id="dash-search" type="search" placeholder="Search country or tier…" autocomplete="off" />
                 <kbd class="search-kbd" aria-hidden="true">/</kbd>
               </div>
 
-              <div class="utility-pills">
-                <button id="vault-check-all-btn" class="btn-quiet-pill" type="button">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+              <!-- Contextual Batch Actions Menu Trigger -->
+              <div class="tools-menu-anchor">
+                <button id="tools-menu-btn" class="btn-quiet-pill" type="button" aria-haspopup="menu" aria-expanded="false">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
                   </svg>
-                  <span>Verify All</span>
+                  <span id="tools-menu-label">Actions</span>
                 </button>
-                <button id="vault-rename-all-btn" class="btn-quiet-pill" type="button" title="Normalize profile labels by tier and region">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
-                  </svg>
-                  <span>Normalize</span>
-                </button>
+
+                <div id="tools-popover" class="tools-popover lg-material" data-lg="popover" role="menu" hidden>
+                  <div class="lg-content popover-list">
+                    <button id="vault-import-btn" class="popover-item" type="button" role="menuitem">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" x2="12" y1="3" y2="15" />
+                      </svg>
+                      <span>Import Files…</span>
+                    </button>
+                    <button id="nav-quick-btn" class="popover-item" type="button" role="menuitem">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                      </svg>
+                      <span>Quick Session</span>
+                    </button>
+                    <div class="popover-sep" role="separator"></div>
+                    <button id="vault-check-all-btn" class="popover-item" type="button" role="menuitem">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+                      </svg>
+                      <span>Verify All Health</span>
+                    </button>
+                    <button id="vault-rename-all-btn" class="popover-item" type="button" role="menuitem">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                      </svg>
+                      <span>Normalize Labels</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
 
-          <!-- Two-Plane Asymmetric Workspace -->
+          <!-- Two-Plane Asymmetric Workspace: High-Readability Ledger + Optical Liquid Glass Inspector -->
           <div class="studio-split">
-            <!-- Left Plane: Calm Grouped Ledger -->
+            <!-- Left Plane: Content-First Directory Ledger -->
             <section id="inventory-pane" class="ledger-column" aria-label="Saved Profiles">
               <div id="ledger-container" class="ledger-surface">
                 <div id="ledger-selection-pill" class="ledger-selection-pill" aria-hidden="true"></div>
@@ -217,166 +236,168 @@
               <div id="dash-empty" class="empty-platter" hidden>
                 <div class="optical-emblem" aria-hidden="true">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="16" rx="3" />
-                    <path d="M3 10h18" />
+                    <rect width="18" height="18" x="3" y="3" rx="2" />
+                    <path d="M3 9h18" />
                   </svg>
                 </div>
                 <h3>No Stored Profiles</h3>
                 <p>Drop exported session files anywhere on this window or add a profile manually.</p>
                 <div class="empty-actions">
                   <button id="empty-import-btn" class="btn-quiet-pill" type="button">Import Files</button>
-                  <button id="empty-add-btn" class="btn-sculpted" type="button">Add Profile</button>
+                  <button id="empty-add-btn" class="btn-sculpted" type="button">New Profile</button>
                 </div>
               </div>
             </section>
 
-            <!-- Right Plane: Floating Liquid Glass Session Sheet -->
+            <!-- Right Plane: Floating Optical Liquid Glass Session Sheet -->
             <aside id="inspector-pane" class="session-column" aria-label="Session Handoff Inspector">
-              <div class="session-sheet" data-lg-rim>
-                <div class="inspector-mobile-nav">
-                  <button id="dash-back-btn" class="btn-quiet-pill" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="m15 18-6-6 6-6" />
-                    </svg>
-                    <span>Profiles</span>
-                  </button>
-                </div>
-
-                <div id="session-mode-switch" class="segmented-lens session-mode-lens" role="tablist">
-                  <button id="insp-tab-account" class="insp-tab is-active" type="button" role="tab">Selected Profile</button>
-                  <button id="insp-tab-quick" class="insp-tab" type="button" role="tab">Quick Session</button>
-                </div>
-
-                <!-- Idle Prompt -->
-                <div id="inspector-idle" class="session-idle">
-                  <div class="optical-emblem" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
-                    </svg>
-                  </div>
-                  <h3>Select a Profile</h3>
-                  <p>Choose any profile from the ledger to verify session health or create single-use handoff links.</p>
-                  <button id="idle-quick-btn" class="btn-quiet-pill" type="button">Open Quick Session</button>
-                </div>
-
-                <!-- Active Session Body -->
-                <div id="inspector-active" class="session-active" hidden>
-                  <div id="dash-chosen-card" class="chosen-entity">
-                    <div id="dash-chosen-summary" class="chosen-summary"></div>
-                    <div class="entity-orb-actions">
-                      <button id="insp-edit-btn" class="glass-icon-btn glass-icon-sm" type="button" title="Edit Profile" aria-label="Edit Profile">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M12 20h9" />
-                          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                        </svg>
-                      </button>
-                      <button id="insp-delete-btn" class="glass-icon-btn glass-icon-sm is-destructive-hover" type="button" title="Delete Profile" aria-label="Delete Profile">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M3 6h18" />
-                          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Quick One-Time Payload Editor -->
-                  <div id="quick-drawer" class="quick-session-box" hidden>
-                    <div class="quick-head">
-                      <label for="quick-cookie-input">One-Time Session Payload</label>
-                      <div class="quick-tools">
-                        <button id="quick-paste-btn" class="mini-pill-btn" type="button">Paste</button>
-                        <button id="quick-save-btn" class="mini-pill-btn" type="button">Save</button>
-                        <button id="quick-clear-btn" class="mini-pill-btn" type="button">Clear</button>
-                      </div>
-                    </div>
-                    <textarea
-                      id="quick-cookie-input"
-                      class="field-textarea mono-text"
-                      rows="4"
-                      placeholder="Paste JSON, Netscape format, Cookie header, or session value…"
-                      spellcheck="false"
-                    ></textarea>
-                    <p id="quick-duplicate-status" class="feedback-msg" role="status" hidden></p>
-                  </div>
-
-                  <!-- Live Verification Readout -->
-                  <div id="check-status-wrap" class="verification-banner" hidden>
-                    <span id="check-result-pill" class="tier-indicator"></span>
-                  </div>
-
-                  <!-- Primary Triggers -->
-                  <div class="session-triggers">
-                    <button id="check-btn" class="btn-quiet-pill btn-tall" type="button">
+              <div class="session-sheet lg-material" data-lg="sheet">
+                <div class="lg-content session-sheet-inner">
+                  <div class="inspector-mobile-nav">
+                    <button id="dash-back-btn" class="btn-quiet-pill" type="button">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                        <path d="m15 18-6-6 6-6" />
                       </svg>
-                      <span>Verify</span>
-                    </button>
-                    <button id="generate-btn" class="btn-sculpted btn-tall" type="button">
-                      <span>Create Sign-In Session</span>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
-                      </svg>
+                      <span>Directory</span>
                     </button>
                   </div>
 
-                  <!-- Concentric Inset Handoff Group -->
-                  <div id="results-card" class="handoff-panel" aria-live="polite" hidden>
-                    <div class="handoff-header">
-                      <h4>Direct Sign-In Handoff</h4>
-                      <span id="results-expiry" class="tabular-nums">Single-use session</span>
+                  <div id="session-mode-switch" class="segmented-lens session-mode-lens" role="tablist">
+                    <button id="insp-tab-account" class="insp-tab is-active" type="button" role="tab">Selected Profile</button>
+                    <button id="insp-tab-quick" class="insp-tab" type="button" role="tab">Quick Session</button>
+                  </div>
+
+                  <!-- Idle Prompt -->
+                  <div id="inspector-idle" class="session-idle">
+                    <div class="optical-emblem" aria-hidden="true">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+                      </svg>
+                    </div>
+                    <h3>Select a Profile</h3>
+                    <p>Choose any profile from the directory to verify session health or prepare single-use handoff links.</p>
+                    <button id="idle-quick-btn" class="btn-quiet-pill" type="button">Open Quick Session</button>
+                  </div>
+
+                  <!-- Active Session Body -->
+                  <div id="inspector-active" class="session-active" hidden>
+                    <div id="dash-chosen-card" class="chosen-entity">
+                      <div id="dash-chosen-summary" class="chosen-summary"></div>
+                      <div class="entity-orb-actions">
+                        <button id="insp-edit-btn" class="glass-icon-btn glass-icon-sm" type="button" title="Edit Profile" aria-label="Edit Profile">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 20h9" />
+                            <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
+                          </svg>
+                        </button>
+                        <button id="insp-delete-btn" class="glass-icon-btn glass-icon-sm is-destructive-hover" type="button" title="Remove Profile" aria-label="Remove Profile">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 6h18" />
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
 
-                    <div class="handoff-group">
-                      <div class="handoff-row">
-                        <div class="handoff-meta">
-                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="2" y="3" width="20" height="14" rx="2.2" /><path d="M8 21h8" /><path d="M12 17v4" />
-                          </svg>
-                          <div>
-                            <strong>Desktop Browser</strong>
-                            <span>macOS &amp; Windows</span>
-                          </div>
-                        </div>
-                        <input id="out-pc" class="sr-only-input" type="text" readonly aria-label="Desktop sign-in link" />
-                        <div class="handoff-actions">
-                          <button class="mini-pill-btn copy-btn" type="button" data-target="out-pc">Copy</button>
-                          <a id="open-pc" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
+                    <!-- Quick One-Time Payload Editor -->
+                    <div id="quick-drawer" class="quick-session-box" hidden>
+                      <div class="quick-head">
+                        <label for="quick-cookie-input">One-Time Session Payload</label>
+                        <div class="quick-tools">
+                          <button id="quick-paste-btn" class="mini-pill-btn" type="button">Paste</button>
+                          <button id="quick-save-btn" class="mini-pill-btn" type="button">Save</button>
+                          <button id="quick-clear-btn" class="mini-pill-btn" type="button">Clear</button>
                         </div>
                       </div>
+                      <textarea
+                        id="quick-cookie-input"
+                        class="field-textarea mono-text"
+                        rows="4"
+                        placeholder="Paste JSON, Netscape format, Cookie header, or session value…"
+                        spellcheck="false"
+                      ></textarea>
+                      <p id="quick-duplicate-status" class="feedback-msg" role="status" hidden></p>
+                    </div>
 
-                      <div class="handoff-row">
-                        <div class="handoff-meta">
-                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M12 18h.01" />
-                          </svg>
-                          <div>
-                            <strong>Mobile Browser</strong>
-                            <span>iPhone, iPad &amp; Android</span>
-                          </div>
-                        </div>
-                        <input id="out-phone" class="sr-only-input" type="text" readonly aria-label="Mobile web sign-in link" />
-                        <div class="handoff-actions">
-                          <button class="mini-pill-btn copy-btn" type="button" data-target="out-phone">Copy</button>
-                          <a id="open-phone" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
-                        </div>
+                    <!-- Live Verification Readout -->
+                    <div id="check-status-wrap" class="verification-banner" hidden>
+                      <span id="check-result-pill" class="tier-indicator"></span>
+                    </div>
+
+                    <!-- Primary Triggers -->
+                    <div class="session-triggers">
+                      <button id="check-btn" class="btn-quiet-pill btn-tall" type="button">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+                        </svg>
+                        <span>Verify</span>
+                      </button>
+                      <button id="generate-btn" class="btn-sculpted btn-tall" type="button">
+                        <span>Create Sign-In Session</span>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <!-- Concentric Inset Handoff Group -->
+                    <div id="results-card" class="handoff-panel" aria-live="polite" hidden>
+                      <div class="handoff-header">
+                        <h4>Direct Sign-In Handoff</h4>
+                        <span id="results-expiry" class="tabular-nums">Single-use session</span>
                       </div>
 
-                      <div class="handoff-row">
-                        <div class="handoff-meta">
-                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="2" y="6" width="20" height="13" rx="2.2" /><path d="m17 2-5 4-5-4" />
-                          </svg>
-                          <div>
-                            <strong>Smart TV</strong>
-                            <span>Living room browser</span>
+                      <div class="handoff-group">
+                        <div class="handoff-row">
+                          <div class="handoff-meta">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" />
+                            </svg>
+                            <div>
+                              <strong>Desktop Browser</strong>
+                              <span>macOS &amp; Windows</span>
+                            </div>
+                          </div>
+                          <input id="out-pc" class="sr-only-input" type="text" readonly aria-label="Desktop sign-in link" />
+                          <div class="handoff-actions">
+                            <button class="mini-pill-btn copy-btn" type="button" data-target="out-pc">Copy</button>
+                            <a id="open-pc" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
                           </div>
                         </div>
-                        <input id="out-tv" class="sr-only-input" type="text" readonly aria-label="Smart TV sign-in link" />
-                        <div class="handoff-actions">
-                          <button class="mini-pill-btn copy-btn" type="button" data-target="out-tv">Copy</button>
-                          <a id="open-tv" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
+
+                        <div class="handoff-row">
+                          <div class="handoff-meta">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
+                            </svg>
+                            <div>
+                              <strong>Mobile Browser</strong>
+                              <span>iPhone, iPad &amp; Android</span>
+                            </div>
+                          </div>
+                          <input id="out-phone" class="sr-only-input" type="text" readonly aria-label="Mobile web sign-in link" />
+                          <div class="handoff-actions">
+                            <button class="mini-pill-btn copy-btn" type="button" data-target="out-phone">Copy</button>
+                            <a id="open-phone" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
+                          </div>
+                        </div>
+
+                        <div class="handoff-row">
+                          <div class="handoff-meta">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <rect width="20" height="15" x="2" y="7" rx="2" ry="2" /><polyline points="17 2 12 7 7 2" />
+                            </svg>
+                            <div>
+                              <strong>Smart TV</strong>
+                              <span>Living room browser</span>
+                            </div>
+                          </div>
+                          <input id="out-tv" class="sr-only-input" type="text" readonly aria-label="Smart TV sign-in link" />
+                          <div class="handoff-actions">
+                            <button class="mini-pill-btn copy-btn" type="button" data-target="out-tv">Copy</button>
+                            <a id="open-tv" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -389,85 +410,93 @@
       </div>
     </div>
 
-    <!-- ==================== MODAL SHEETS ==================== -->
+    <!-- ==================== LIQUID GLASS MODAL SHEETS ==================== -->
     <dialog id="cookie-dialog" class="modal-sheet">
-      <form id="cookie-form" class="sheet-body" method="dialog" data-lg-rim>
-        <div class="sheet-header">
-          <h2 id="cookie-dialog-title">Add Profile</h2>
-          <button type="button" class="glass-icon-btn glass-icon-sm" data-close-dialog="cookie-dialog" aria-label="Close">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
-          </button>
-        </div>
-
-        <label class="field-group" for="cookie-name-input">
-          <span class="field-label">Profile Label <small>(Optional — auto-detected if blank)</small></span>
-          <input id="cookie-name-input" class="field-input" type="text" maxlength="60" placeholder="Auto: Tier · Region" />
-        </label>
-
-        <div class="field-group">
-          <div class="quick-head">
-            <label class="field-label" for="cookie-value-input">Session Data</label>
-            <button id="dialog-paste-btn" class="mini-pill-btn" type="button">Paste</button>
+      <form id="cookie-form" class="sheet-body lg-material" method="dialog" data-lg="sheet">
+        <div class="lg-content sheet-inner">
+          <div class="sheet-header">
+            <h2 id="cookie-dialog-title">New Profile</h2>
+            <button type="button" class="glass-icon-btn glass-icon-sm" data-close-dialog="cookie-dialog" aria-label="Close">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+            </button>
           </div>
-          <textarea
-            id="cookie-value-input"
-            class="field-textarea mono-text"
-            rows="5"
-            placeholder="Paste exported JSON, Netscape format, or Cookie header…"
-            spellcheck="false"
-          ></textarea>
-          <span id="cookie-value-hint" class="field-hint">Supports JSON export, Netscape format, Cookie header, or raw value.</span>
-          <p id="cookie-duplicate-status" class="feedback-msg" role="status" hidden></p>
-        </div>
 
-        <p id="cookie-form-error" class="feedback-msg is-error" role="alert" hidden></p>
+          <label class="field-group" for="cookie-name-input">
+            <span class="field-label">Profile Label <small>(Optional — auto-detected if blank)</small></span>
+            <input id="cookie-name-input" class="field-input" type="text" maxlength="60" placeholder="Auto: Tier · Region" />
+          </label>
 
-        <div class="sheet-footer">
-          <button type="button" class="btn-quiet-pill" data-close-dialog="cookie-dialog">Cancel</button>
-          <button id="cookie-save-submit" type="submit" class="btn-sculpted">Save Profile</button>
+          <div class="field-group">
+            <div class="quick-head">
+              <label class="field-label" for="cookie-value-input">Session Data</label>
+              <button id="dialog-paste-btn" class="mini-pill-btn" type="button">Paste</button>
+            </div>
+            <textarea
+              id="cookie-value-input"
+              class="field-textarea mono-text"
+              rows="5"
+              placeholder="Paste exported JSON, Netscape format, or Cookie header…"
+              spellcheck="false"
+            ></textarea>
+            <span id="cookie-value-hint" class="field-hint">Supports JSON export, Netscape format, Cookie header, or raw value.</span>
+            <p id="cookie-duplicate-status" class="feedback-msg" role="status" hidden></p>
+          </div>
+
+          <p id="cookie-form-error" class="feedback-msg is-error" role="alert" hidden></p>
+
+          <div class="sheet-footer">
+            <button type="button" class="btn-quiet-pill" data-close-dialog="cookie-dialog">Cancel</button>
+            <button id="cookie-save-submit" type="submit" class="btn-sculpted">Save Profile</button>
+          </div>
         </div>
       </form>
     </dialog>
 
     <dialog id="worker-dialog" class="modal-sheet">
-      <form id="worker-form" class="sheet-body" method="dialog" data-lg-rim>
-        <div class="sheet-header">
-          <h2>Cloud Endpoint</h2>
-          <button type="button" class="glass-icon-btn glass-icon-sm" data-close-dialog="worker-dialog" aria-label="Close">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
-          </button>
-        </div>
+      <form id="worker-form" class="sheet-body lg-material" method="dialog" data-lg="sheet">
+        <div class="lg-content sheet-inner">
+          <div class="sheet-header">
+            <h2>Cloud Endpoint</h2>
+            <button type="button" class="glass-icon-btn glass-icon-sm" data-close-dialog="worker-dialog" aria-label="Close">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+            </button>
+          </div>
 
-        <label class="field-group" for="worker-url-input">
-          <span class="field-label">Cloudflare Worker URL</span>
-          <input id="worker-url-input" class="field-input mono-text" type="url" placeholder="https://your-worker.workers.dev" required />
-          <span class="field-hint">Encrypted HTTPS endpoint bound to your Cloudflare KV namespace.</span>
-        </label>
+          <label class="field-group" for="worker-url-input">
+            <span class="field-label">Cloudflare Worker URL</span>
+            <input id="worker-url-input" class="field-input mono-text" type="url" placeholder="https://your-worker.workers.dev" required />
+            <span class="field-hint">Encrypted HTTPS endpoint bound to your Cloudflare KV namespace.</span>
+          </label>
 
-        <p id="worker-form-feedback" class="feedback-msg" role="status" hidden></p>
+          <p id="worker-form-feedback" class="feedback-msg" role="status" hidden></p>
 
-        <div class="sheet-footer">
-          <button id="test-worker-btn" type="button" class="btn-quiet-pill">Test Connection</button>
-          <button type="submit" class="btn-sculpted">Save Endpoint</button>
+          <div class="sheet-footer">
+            <button id="test-worker-btn" type="button" class="btn-quiet-pill">Test Connection</button>
+            <button type="submit" class="btn-sculpted">Save Endpoint</button>
+          </div>
         </div>
       </form>
     </dialog>
 
     <dialog id="delete-dialog" class="modal-sheet modal-sheet-compact">
-      <div class="sheet-body" data-lg-rim>
-        <h2>Remove Profile?</h2>
-        <p id="delete-dialog-copy" class="field-hint">This profile will be permanently removed from your synced vault.</p>
-        <div class="sheet-footer">
-          <button type="button" class="btn-quiet-pill" data-close-dialog="delete-dialog">Cancel</button>
-          <button id="confirm-delete-btn" type="button" class="btn-destructive">Remove</button>
+      <div class="sheet-body lg-material" data-lg="sheet">
+        <div class="lg-content sheet-inner">
+          <h2>Remove Profile?</h2>
+          <p id="delete-dialog-copy" class="field-hint">This profile will be permanently removed from your synced vault.</p>
+          <div class="sheet-footer">
+            <button type="button" class="btn-quiet-pill" data-close-dialog="delete-dialog">Cancel</button>
+            <button id="confirm-delete-btn" type="button" class="btn-destructive">Remove</button>
+          </div>
         </div>
       </div>
     </dialog>
 
     <!-- Floating Optical Toast -->
-    <div id="toast" class="optical-toast" role="status" aria-live="polite" hidden></div>
+    <div id="toast" class="optical-toast lg-material" data-lg="toast" role="status" aria-live="polite" hidden>
+      <span id="toast-text" class="lg-content"></span>
+    </div>
 
-    <script src="liquid-glass.js?v=15"></script>
-    <script src="app.js?v=15"></script>
+    <script src="liquid-glass.js?v=16"></script>
+    <script src="app.js?v=16"></script>
   </body>
 </html>

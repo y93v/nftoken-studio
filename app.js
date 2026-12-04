@@ -39,9 +39,7 @@
     workerStatusDot: document.getElementById("worker-status-dot"),
     workerStatusText: document.getElementById("worker-status-text"),
     statusSyncBtn: document.getElementById("status-sync-btn"),
-    navQuickBtn: document.getElementById("nav-quick-btn"),
     vaultImportInput: document.getElementById("vault-import-input"),
-    vaultImportBtn: document.getElementById("vault-import-btn"),
     dashAddBtn: document.getElementById("dash-add-btn"),
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
     themeIconSun: document.getElementById("theme-icon-sun"),
@@ -64,8 +62,14 @@
     vaultPruneBtn: document.getElementById("vault-prune-btn"),
 
     dashSearch: document.getElementById("dash-search"),
+    toolsMenuBtn: document.getElementById("tools-menu-btn"),
+    toolsMenuLabel: document.getElementById("tools-menu-label"),
+    toolsPopover: document.getElementById("tools-popover"),
+    vaultImportBtn: document.getElementById("vault-import-btn"),
+    navQuickBtn: document.getElementById("nav-quick-btn"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
     vaultRenameAllBtn: document.getElementById("vault-rename-all-btn"),
+
     ledgerContainer: document.getElementById("ledger-container"),
     ledgerSelectionPill: document.getElementById("ledger-selection-pill"),
     cookieRows: document.getElementById("cookie-rows"),
@@ -129,6 +133,7 @@
     confirmDeleteBtn: document.getElementById("confirm-delete-btn"),
 
     toast: document.getElementById("toast"),
+    toastText: document.getElementById("toast-text"),
   };
 
   let pinBuffer = "";
@@ -147,9 +152,26 @@
     return String(raw || "").trim().replace(/\/+$/, "");
   }
 
+  function closeToolsPopover() {
+    if (!els.toolsPopover.hidden) {
+      els.toolsPopover.hidden = true;
+      els.toolsMenuBtn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function toggleToolsPopover() {
+    const opening = els.toolsPopover.hidden;
+    els.toolsPopover.hidden = !opening;
+    els.toolsMenuBtn.setAttribute("aria-expanded", String(opening));
+    if (opening) {
+      requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
+    }
+  }
+
   function showToast(message) {
-    els.toast.textContent = message;
+    els.toastText.textContent = message;
     els.toast.hidden = false;
+    requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       els.toast.hidden = true;
@@ -163,7 +185,8 @@
     const isLight = state.theme === "light";
     els.themeIconSun.toggleAttribute("hidden", isLight);
     els.themeIconMoon.toggleAttribute("hidden", !isLight);
-    els.themeColorMeta?.setAttribute("content", isLight ? "#EEF0F5" : "#08090C");
+    els.themeColorMeta?.setAttribute("content", isLight ? "#E8EBF2" : "#1D2129");
+    window.LiquidGlass?.setTheme?.(state.theme);
   }
 
   function toggleTheme() {
@@ -289,6 +312,7 @@
   }
 
   function showLockScreen() {
+    closeToolsPopover();
     state.pin = "";
     state.vault = [];
     state.selectedId = null;
@@ -301,6 +325,7 @@
     updatePinSlots();
     els.lockError.hidden = true;
     refreshWorkerHealth();
+    requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
   }
 
   function showWorkspace() {
@@ -308,6 +333,7 @@
     els.appShell.hidden = false;
     refreshWorkerHealth();
     renderStudio(true);
+    requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
   }
 
   /* ==================== TIER NORMALIZATION & FLAGS ==================== */
@@ -455,7 +481,7 @@
       box.append(img, fb);
     } else {
       box.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18"/><path d="M12 3a14.5 14.5 0 0 1 0 18"/></svg>';
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
     }
     return box;
   }
@@ -682,7 +708,7 @@
           chevron.className = "row-chevron";
           chevron.setAttribute("aria-hidden", "true");
           chevron.innerHTML =
-            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
           trailing.appendChild(chevron);
 
           row.append(buildIdentityNode(item), trailing);
@@ -725,6 +751,7 @@
       filterLensCtrl?.sync(immediateSprings);
       modeLensCtrl?.sync(immediateSprings);
       ledgerHighlightCtrl?.sync(immediateSprings);
+      window.LiquidGlass?.refreshAll?.();
     });
   }
 
@@ -889,17 +916,18 @@
   let checkAllRunning = false;
 
   async function handleCheckAllVault() {
-    const span = els.vaultCheckAllBtn.querySelector("span");
+    closeToolsPopover();
+    const menuSpan = els.vaultCheckAllBtn.querySelector("span");
     if (checkAllRunning) {
       checkAllAborted = true;
-      span.textContent = "Stopping…";
+      els.toolsMenuLabel.textContent = "Stopping…";
       return;
     }
     if (state.vault.length === 0) {
       showToast("No stored profiles to verify");
       return;
     }
-    const prev = span.textContent;
+    const prevMenu = menuSpan.textContent;
     checkAllRunning = true;
     checkAllAborted = false;
     let aliveActive = 0;
@@ -911,7 +939,9 @@
       for (let i = 0; i < snapshot.length; i += 1) {
         if (checkAllAborted) break;
         const item = snapshot[i];
-        span.textContent = `Stop (${i + 1}/${snapshot.length})`;
+        const progress = `Verifying ${i + 1}/${snapshot.length}`;
+        els.toolsMenuLabel.textContent = progress;
+        menuSpan.textContent = "Stop Verification";
         const res = await probeCookieStatus({ cookieId: item.id });
         if (!res.alive) dead += 1;
         else if (res.hasActiveSub === false) noSub += 1;
@@ -924,7 +954,8 @@
       showToast(err.message);
     } finally {
       checkAllRunning = false;
-      span.textContent = prev;
+      els.toolsMenuLabel.textContent = "Actions";
+      menuSpan.textContent = prevMenu;
     }
   }
 
@@ -942,10 +973,11 @@
   let autoNameRunning = false;
 
   async function handleAutoNameAll() {
-    const span = els.vaultRenameAllBtn.querySelector("span");
+    closeToolsPopover();
+    const menuSpan = els.vaultRenameAllBtn.querySelector("span");
     if (autoNameRunning) {
       autoNameAborted = true;
-      span.textContent = "Stopping…";
+      els.toolsMenuLabel.textContent = "Stopping…";
       return;
     }
     if (state.vault.length === 0) {
@@ -953,7 +985,7 @@
       return;
     }
 
-    const prev = span.textContent;
+    const prevMenu = menuSpan.textContent;
     autoNameRunning = true;
     autoNameAborted = false;
 
@@ -965,14 +997,15 @@
       for (let i = 0; i < needsProbe.length; i += 1) {
         if (autoNameAborted) break;
         const item = needsProbe[i];
-        span.textContent = `Stop (${i + 1}/${needsProbe.length})`;
+        els.toolsMenuLabel.textContent = `Inspecting ${i + 1}/${needsProbe.length}`;
+        menuSpan.textContent = "Stop Normalizing";
         const res = await probeCookieStatus({ cookieId: item.id, autoName: true });
         applyLocalCookieStatus(item.id, res);
         renderStudio();
       }
 
       if (!autoNameAborted) {
-        span.textContent = "Naming…";
+        els.toolsMenuLabel.textContent = "Naming…";
         let renamedCount = 0;
         try {
           const renameRes = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
@@ -1019,18 +1052,20 @@
       showToast(err.message);
     } finally {
       autoNameRunning = false;
-      span.textContent = prev;
+      els.toolsMenuLabel.textContent = "Actions";
+      menuSpan.textContent = prevMenu;
     }
   }
 
   async function importCookieFiles(fileList) {
+    closeToolsPopover();
     const files = Array.from(fileList || []).filter((f) => f && f.size < 2 * 1024 * 1024);
     if (files.length === 0) {
       showToast("No valid files selected");
       return;
     }
 
-    els.vaultImportBtn.disabled = true;
+    els.toolsMenuLabel.textContent = `Importing ${files.length}…`;
     try {
       const items = await Promise.all(
         files.map(async (f) => ({
@@ -1078,7 +1113,7 @@
     } catch (err) {
       showToast(err.message);
     } finally {
-      els.vaultImportBtn.disabled = false;
+      els.toolsMenuLabel.textContent = "Actions";
       els.vaultImportInput.value = "";
     }
   }
@@ -1231,6 +1266,7 @@
   }
 
   function openCookieDialog(mode, prefillRaw = "", editId = null) {
+    closeToolsPopover();
     state.editingId = mode === "edit" ? editId : null;
     els.cookieFormError.hidden = true;
 
@@ -1244,7 +1280,7 @@
       els.cookieValueInput.value = "";
       els.cookieValueHint.textContent = "Leave session data blank to keep the existing stored data.";
     } else {
-      els.cookieDialogTitle.textContent = "Add Profile";
+      els.cookieDialogTitle.textContent = "New Profile";
       els.cookieNameInput.required = false;
       els.cookieNameInput.placeholder = "Auto: Tier · Region (leave blank)";
       els.cookieNameInput.value = "";
@@ -1254,13 +1290,16 @@
 
     updateDuplicateIndicator(els.cookieValueInput.value, els.cookieDuplicateStatus, state.editingId);
     els.cookieDialog.showModal();
+    requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
     els.cookieNameInput.focus();
   }
 
   function openWorkerDialog() {
+    closeToolsPopover();
     els.workerFormFeedback.hidden = true;
     els.workerUrlInput.value = state.workerUrl || "";
     els.workerDialog.showModal();
+    requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
     els.workerUrlInput.focus();
   }
 
@@ -1291,6 +1330,7 @@
   }
 
   function switchToQuickPaste() {
+    closeToolsPopover();
     state.quickMode = true;
     state.mobileFocus = true;
     state.lastLinks = null;
@@ -1317,7 +1357,18 @@
       });
     });
 
+    document.addEventListener("click", (e) => {
+      if (!els.toolsPopover.hidden && !e.target.closest(".tools-menu-anchor")) {
+        closeToolsPopover();
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !els.toolsPopover.hidden) {
+        closeToolsPopover();
+        return;
+      }
+
       if (!els.lockScreen.hidden && !els.workerDialog.open) {
         if (/^[0-9]$/.test(e.key)) {
           e.preventDefault();
@@ -1355,9 +1406,14 @@
     els.themeToggleBtn.addEventListener("click", toggleTheme);
     els.lockAppBtn.addEventListener("click", showLockScreen);
 
+    els.toolsMenuBtn.addEventListener("click", toggleToolsPopover);
+
     els.dashAddBtn.addEventListener("click", () => openCookieDialog("add"));
     els.emptyAddBtn.addEventListener("click", () => openCookieDialog("add"));
-    els.vaultImportBtn.addEventListener("click", () => els.vaultImportInput.click());
+    els.vaultImportBtn.addEventListener("click", () => {
+      closeToolsPopover();
+      els.vaultImportInput.click();
+    });
     els.emptyImportBtn.addEventListener("click", () => els.vaultImportInput.click());
     els.vaultImportInput.addEventListener("change", (e) => {
       if (e.target.files?.length) importCookieFiles(e.target.files);
@@ -1393,6 +1449,7 @@
       state.deletingId = current.id;
       els.deleteDialogCopy.textContent = `Remove "${formatCleanAccountTitle(current)}" permanently from your synced vault?`;
       els.deleteDialog.showModal();
+      requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
     });
 
     els.dashSearch.addEventListener("input", (e) => {
@@ -1440,13 +1497,20 @@
     els.checkBtn.addEventListener("click", handleCheckActive);
     els.generateBtn.addEventListener("click", handleGenerate);
 
-    /* Global File Drag & Drop */
+    /* Global File Drag & Drop + Light Dismiss Dialogs */
+    [els.cookieDialog, els.workerDialog, els.deleteDialog].forEach((dlg) => {
+      dlg.addEventListener("click", (e) => {
+        if (e.target === dlg) dlg.close();
+      });
+    });
+
     window.addEventListener("dragenter", (e) => {
       if (els.lockScreen && !els.lockScreen.hidden) return;
       if (e.dataTransfer?.types?.includes("Files")) {
         e.preventDefault();
         dragDepth += 1;
         els.globalDropOverlay.hidden = false;
+        requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
       }
     });
 
@@ -1598,13 +1662,14 @@
 
   /* ==================== BOOTSTRAP ==================== */
   async function init() {
-    window.LiquidGlass?.init?.();
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
+    document.documentElement.setAttribute("data-theme", savedTheme === "light" ? "light" : "dark");
+    window.LiquidGlass?.init?.(savedTheme === "light" ? "light" : "dark");
+    applyTheme(savedTheme);
+
     filterLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.tierFiltersEl, ".filter-chip");
     modeLensCtrl = window.LiquidGlass?.createSegmentedLens?.(els.sessionModeSwitch, ".insp-tab");
     ledgerHighlightCtrl = window.LiquidGlass?.createLedgerHighlighter?.(els.cookieRows, els.ledgerSelectionPill);
-
-    const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
-    applyTheme(savedTheme);
 
     const urlParamWorker = new URLSearchParams(window.location.search).get("worker");
     if (urlParamWorker) {
