@@ -94,7 +94,6 @@
     countPremium: document.getElementById("count-premium"),
     countStandard: document.getElementById("count-standard"),
     countBasic: document.getElementById("count-basic"),
-    countInactive: document.getElementById("count-inactive"),
 
     kpiTotal: document.getElementById("kpi-total"),
     kpiActive: document.getElementById("kpi-active"),
@@ -763,7 +762,6 @@
     els.countPremium.textContent = String(premium);
     els.countStandard.textContent = String(standard);
     els.countBasic.textContent = String(basic);
-    els.countInactive.textContent = String(inactive);
 
     if (inactive > 0) {
       els.inactiveSummary.hidden = false;
