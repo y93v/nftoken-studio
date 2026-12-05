@@ -19,7 +19,8 @@ Apple-inspired Liquid Glass web app for GitHub Pages paired with a Cloudflare Wo
 4. Under **Settings** → **Variables and Secrets** → **Add** → choose **Secret**:
    - Variable name: `PIN`
    - Value: your private 6-digit passcode (stored encrypted on Cloudflare; never committed to Git).
-5. Copy your Worker URL (for example `https://nftoken-worker.yourname.workers.dev`).
+5. *(Recommended for 24/7 Auto-Check & Clean)* Under **Settings** → **Trigger Events** → **Cron Triggers** → **Add Cron Trigger**, enter `0 */2 * * *` (every 2 hours) or `0 * * * *` (every hour). Cloudflare will automatically check stored profiles in parallel, remove dead or unsubscribed accounts, and sort/normalize labels in the background.
+6. Copy your Worker URL (for example `https://nftoken-worker.yourname.workers.dev`).
 
 ### 2. GitHub Pages
 1. Upload `index.html`, `styles.css`, `liquid-glass.js`, and `app.js` to your GitHub repository.

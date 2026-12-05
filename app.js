@@ -4,8 +4,12 @@
   const DEFAULT_WORKER_URL = "https://nftoken-worker.ooog8c.workers.dev";
   const STORAGE_WORKER = "nf_studio_worker_url";
   const STORAGE_THEME = "nf_studio_theme_v3";
+  const STORAGE_AUTOCHECK_MINS = "nf_studio_autocheck_mins";
+  const STORAGE_LAST_AUTOCHECK = "nf_studio_last_autocheck";
   const SESSION_PIN = "nf_studio_pin";
   const PASSCODE_LENGTH = 6;
+  const AUTOCHECK_PRESETS = [0, 30, 60, 120, 360];
+  const CHECK_BATCH_SIZE = 5;
 
   const state = {
     workerUrl: "",
@@ -20,6 +24,7 @@
     deletingId: null,
     theme: "dark",
     lastLinks: null,
+    autoCheckMins: 60,
   };
 
   const els = {
@@ -79,6 +84,8 @@
     mobActCheckLabel: document.getElementById("mob-act-check-label"),
     mobActRename: document.getElementById("mob-act-rename"),
     mobActRenameLabel: document.getElementById("mob-act-rename-label"),
+    mobActAutoCheck: document.getElementById("mob-act-autocheck"),
+    mobActAutoCheckLabel: document.getElementById("mob-act-autocheck-label"),
     mobActWorker: document.getElementById("mob-act-worker"),
 
     tierFiltersEl: document.getElementById("tier-filters"),
@@ -106,6 +113,8 @@
     navQuickBtn: document.getElementById("nav-quick-btn"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
     vaultRenameAllBtn: document.getElementById("vault-rename-all-btn"),
+    vaultAutoCheckBtn: document.getElementById("vault-autocheck-btn"),
+    vaultAutoCheckLabel: document.getElementById("vault-autocheck-label"),
 
     ledgerContainer: document.getElementById("ledger-container"),
     ledgerSelectionPill: document.getElementById("ledger-selection-pill"),
@@ -176,6 +185,7 @@
   let pinBuffer = "";
   let unlockBusy = false;
   let toastTimer = null;
+  let autoCheckIntervalId = null;
   let dragDepth = 0;
   let filterLensCtrl = null;
   let modeLensCtrl = null;
@@ -455,8 +465,64 @@
     if (pinBuffer.length === PASSCODE_LENGTH) attemptUnlock(pinBuffer);
   }
 
+  function formatAutoCheckLabel(mins) {
+    if (!mins) return "Auto-Check: Off";
+    if (mins < 60) return `Auto-Check: Every ${mins}m`;
+    return `Auto-Check: Every ${mins / 60}h`;
+  }
+
+  function updateAutoCheckLabels() {
+    const text = formatAutoCheckLabel(state.autoCheckMins);
+    if (els.vaultAutoCheckLabel) els.vaultAutoCheckLabel.textContent = text;
+    if (els.mobActAutoCheckLabel) els.mobActAutoCheckLabel.textContent = text;
+  }
+
+  function cycleAutoCheckInterval() {
+    const idx = AUTOCHECK_PRESETS.indexOf(state.autoCheckMins);
+    const next = AUTOCHECK_PRESETS[(idx + 1) % AUTOCHECK_PRESETS.length];
+    state.autoCheckMins = next;
+    localStorage.setItem(STORAGE_AUTOCHECK_MINS, String(next));
+    updateAutoCheckLabels();
+    startAutoCheckMonitor();
+    showToast(next ? `Auto-verify & clean: Every ${next < 60 ? `${next}m` : `${next / 60}h`}` : "Auto-verify & clean turned off");
+  }
+
+  function stopAutoCheckMonitor() {
+    if (autoCheckIntervalId) {
+      clearInterval(autoCheckIntervalId);
+      autoCheckIntervalId = null;
+    }
+  }
+
+  function isAutoCheckDue() {
+    if (!state.pin || !state.workerUrl || !state.autoCheckMins || state.vault.length === 0) return false;
+    if (checkAllRunning || autoNameRunning || document.visibilityState !== "visible") return false;
+    const intervalMs = state.autoCheckMins * 60 * 1000;
+    const lastLocal = Number(localStorage.getItem(STORAGE_LAST_AUTOCHECK) || 0);
+    if (Date.now() - lastLocal < intervalMs) return false;
+
+    /* Respect server-side Cron freshness: skip if every item was already verified within the interval */
+    let oldestChecked = Infinity;
+    for (const item of state.vault) {
+      const ts = item.checkedAt ? Date.parse(item.checkedAt) || 0 : 0;
+      if (ts < oldestChecked) oldestChecked = ts;
+    }
+    return Date.now() - oldestChecked >= intervalMs;
+  }
+
+  function startAutoCheckMonitor() {
+    stopAutoCheckMonitor();
+    if (!state.autoCheckMins || !state.pin) return;
+    autoCheckIntervalId = setInterval(() => {
+      if (isAutoCheckDue()) {
+        handleCheckAllVault({ silent: true });
+      }
+    }, 60 * 1000);
+  }
+
   function showLockScreen() {
     closeToolsPopover();
+    stopAutoCheckMonitor();
     state.pin = "";
     state.vault = [];
     state.selectedId = null;
@@ -720,6 +786,12 @@
         if (!state.quickMode) state.mobileFocus = false;
       }
       renderStudio(true);
+      startAutoCheckMonitor();
+      if (isAutoCheckDue()) {
+        setTimeout(() => {
+          if (isAutoCheckDue()) handleCheckAllVault({ silent: true });
+        }, 3500);
+      }
     } catch (err) {
       if (err.status === 401) {
         showLockScreen();
@@ -1097,44 +1169,125 @@
   let checkAllAborted = false;
   let checkAllRunning = false;
 
-  async function handleCheckAllVault() {
-    closeToolsPopover();
+  async function handleCheckAllVault(options = {}) {
+    const silent = Boolean(options?.silent);
+    if (!silent) closeToolsPopover();
     const menuSpan = els.vaultCheckAllBtn.querySelector("span");
     if (checkAllRunning) {
-      checkAllAborted = true;
-      setBatchStatus("Stopping…");
+      if (!silent) {
+        checkAllAborted = true;
+        setBatchStatus("Stopping…");
+      }
       return;
     }
     if (state.vault.length === 0) {
-      showToast("No stored profiles to verify");
+      if (!silent) showToast("No stored profiles to verify");
       return;
     }
     const prevMenu = menuSpan.textContent;
     checkAllRunning = true;
     checkAllAborted = false;
     let aliveActive = 0;
-    let noSub = 0;
-    let dead = 0;
+    let removedDead = 0;
+    let removedNoSub = 0;
+    let processed = 0;
 
     try {
       const snapshot = [...state.vault];
-      for (let i = 0; i < snapshot.length; i += 1) {
+      const total = snapshot.length;
+      let batchApiSupported = true;
+
+      for (let i = 0; i < total; i += CHECK_BATCH_SIZE) {
         if (checkAllAborted) break;
-        const item = snapshot[i];
-        const progress = `Verifying ${i + 1}/${snapshot.length}`;
-        setBatchStatus(progress);
+        const slice = snapshot.slice(i, i + CHECK_BATCH_SIZE);
+        const batchIds = slice.map((c) => c.id);
+        const isFinalBatch = i + CHECK_BATCH_SIZE >= total;
+        const nextCount = Math.min(i + slice.length, total);
+
+        setBatchStatus(`${silent ? "Auto" : "Verifying"} ${nextCount}/${total}`);
         menuSpan.textContent = "Stop Verification";
         if (els.mobActCheckLabel) els.mobActCheckLabel.textContent = "Stop Verification";
-        const res = await probeCookieStatus({ cookieId: item.id });
-        if (!res.alive) dead += 1;
-        else if (res.hasActiveSub === false) noSub += 1;
-        else aliveActive += 1;
-        applyLocalCookieStatus(item.id, res);
+
+        if (batchApiSupported) {
+          try {
+            const res = await apiRequest("/api/check-batch", {
+              method: "POST",
+              body: JSON.stringify({
+                ids: batchIds,
+                concurrency: CHECK_BATCH_SIZE,
+                autoPrune: true,
+                autoNormalize: true,
+              }),
+            });
+            aliveActive += res.aliveActive || 0;
+            removedDead += res.removedDead || 0;
+            removedNoSub += res.removedNoSub || 0;
+            processed += res.checkedCount || slice.length;
+            if (Array.isArray(res.cookies)) {
+              state.vault = res.cookies;
+              state.vault.sort(compareCookiesByRank);
+              if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
+                state.selectedId = null;
+                state.lastLinks = null;
+                if (!state.quickMode) state.mobileFocus = false;
+              }
+            }
+            renderStudio();
+            continue;
+          } catch (err) {
+            if (err.status !== 404) throw err;
+            batchApiSupported = false;
+          }
+        }
+
+        /* Backward-compatible parallel fallback if Worker hasn't been redeployed with /api/check-batch yet */
+        const fallbackResults = await Promise.all(
+          slice.map(async (item) => ({
+            item,
+            res: await probeCookieStatus({ cookieId: item.id }),
+          }))
+        );
+        for (const { item, res } of fallbackResults) {
+          if (!res.alive) removedDead += 1;
+          else if (res.hasActiveSub === false) removedNoSub += 1;
+          else aliveActive += 1;
+          applyLocalCookieStatus(item.id, res);
+          processed += 1;
+        }
         renderStudio();
+
+        if (isFinalBatch && !checkAllAborted) {
+          try {
+            const pruned = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
+            if (Array.isArray(pruned.cookies)) state.vault = pruned.cookies;
+          } catch {}
+          try {
+            const renamed = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
+            if (Array.isArray(renamed.cookies)) state.vault = renamed.cookies;
+          } catch {}
+          state.vault.sort(compareCookiesByRank);
+          if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
+            state.selectedId = null;
+            state.lastLinks = null;
+            if (!state.quickMode) state.mobileFocus = false;
+          }
+          renderStudio();
+        }
       }
-      showToast(`Active: ${aliveActive} · Inactive: ${noSub} · Expired: ${dead}`);
+
+      if (!checkAllAborted && processed > 0) {
+        localStorage.setItem(STORAGE_LAST_AUTOCHECK, String(Date.now()));
+      }
+      const totalRemoved = removedDead + removedNoSub;
+      if (!silent || totalRemoved > 0) {
+        const msg =
+          totalRemoved > 0
+            ? `Active: ${aliveActive} · Removed: ${totalRemoved} (${removedDead} expired, ${removedNoSub} no-sub) · Sorted`
+            : `All ${aliveActive} active · Labels sorted`;
+        showToast(msg);
+      }
     } catch (err) {
-      showToast(err.message);
+      if (!silent) showToast(err.message);
     } finally {
       checkAllRunning = false;
       setBatchStatus("");
@@ -1178,14 +1331,47 @@
         (c) => !c.checkedAt || (c.lastStatus === "alive" && !c.plan && !c.country)
       );
 
-      for (let i = 0; i < needsProbe.length; i += 1) {
+      let batchApiSupported = true;
+      for (let i = 0; i < needsProbe.length; i += CHECK_BATCH_SIZE) {
         if (autoNameAborted) break;
-        const item = needsProbe[i];
-        setBatchStatus(`Inspecting ${i + 1}/${needsProbe.length}`);
+        const slice = needsProbe.slice(i, i + CHECK_BATCH_SIZE);
+        const nextCount = Math.min(i + slice.length, needsProbe.length);
+        setBatchStatus(`Inspecting ${nextCount}/${needsProbe.length}`);
         menuSpan.textContent = "Stop Normalizing";
         if (els.mobActRenameLabel) els.mobActRenameLabel.textContent = "Stop Normalizing";
-        const res = await probeCookieStatus({ cookieId: item.id, autoName: true });
-        applyLocalCookieStatus(item.id, res);
+
+        if (batchApiSupported) {
+          try {
+            const res = await apiRequest("/api/check-batch", {
+              method: "POST",
+              body: JSON.stringify({
+                ids: slice.map((c) => c.id),
+                concurrency: CHECK_BATCH_SIZE,
+                autoPrune: false,
+                autoNormalize: true,
+              }),
+            });
+            if (Array.isArray(res.cookies)) {
+              state.vault = res.cookies;
+              state.vault.sort(compareCookiesByRank);
+            }
+            renderStudio();
+            continue;
+          } catch (err) {
+            if (err.status !== 404) throw err;
+            batchApiSupported = false;
+          }
+        }
+
+        const results = await Promise.all(
+          slice.map(async (item) => ({
+            item,
+            res: await probeCookieStatus({ cookieId: item.id, autoName: true }),
+          }))
+        );
+        for (const { item, res } of results) {
+          applyLocalCookieStatus(item.id, res);
+        }
         renderStudio();
       }
 
@@ -1333,6 +1519,12 @@
       }
       state.lastLinks = null;
       renderStudio(true);
+      startAutoCheckMonitor();
+      if (isAutoCheckDue()) {
+        setTimeout(() => {
+          if (isAutoCheckDue()) handleCheckAllVault({ silent: true });
+        }, 3500);
+      }
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1613,6 +1805,9 @@
       els.mobileActionsDialog?.close();
       handleAutoNameAll();
     });
+    els.mobActAutoCheck?.addEventListener("click", () => {
+      cycleAutoCheckInterval();
+    });
     els.mobActWorker?.addEventListener("click", () => {
       els.mobileActionsDialog?.close();
       openWorkerDialog();
@@ -1700,9 +1895,18 @@
       });
     });
 
-    els.vaultCheckAllBtn.addEventListener("click", handleCheckAllVault);
+    els.vaultCheckAllBtn.addEventListener("click", () => handleCheckAllVault({ silent: false }));
     els.vaultRenameAllBtn.addEventListener("click", handleAutoNameAll);
+    els.vaultAutoCheckBtn?.addEventListener("click", () => {
+      cycleAutoCheckInterval();
+    });
     els.vaultPruneBtn.addEventListener("click", handlePruneInactive);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && isAutoCheckDue()) {
+        handleCheckAllVault({ silent: true });
+      }
+    });
 
     els.quickPasteBtn.addEventListener("click", async () => {
       try {
@@ -1901,6 +2105,11 @@
   /* ==================== BOOTSTRAP ==================== */
   async function init() {
     const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
+    const savedAuto = localStorage.getItem(STORAGE_AUTOCHECK_MINS);
+    if (savedAuto !== null && AUTOCHECK_PRESETS.includes(Number(savedAuto))) {
+      state.autoCheckMins = Number(savedAuto);
+    }
+    updateAutoCheckLabels();
     document.documentElement.setAttribute("data-theme", savedTheme === "light" ? "light" : "dark");
     window.LiquidGlass?.init?.(savedTheme === "light" ? "light" : "dark");
     applyTheme(savedTheme);

@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>NFToken — Session Vault</title>
-    <link rel="stylesheet" href="styles.css?v=18" />
+    <link rel="stylesheet" href="styles.css?v=19" />
   </head>
   <body>
     <!-- Original Sculpted Neutral Architectural Canvas -->
@@ -308,13 +308,20 @@
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
                       </svg>
-                      <span>Verify All Health</span>
+                      <span>Verify &amp; Clean All</span>
                     </button>
                     <button id="vault-rename-all-btn" class="popover-item" type="button" role="menuitem">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
                       </svg>
                       <span>Normalize Labels</span>
+                    </button>
+                    <button id="vault-autocheck-btn" class="popover-item" type="button" role="menuitem">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10" />
+                        <polyline points="12 6 12 12 16 14" />
+                      </svg>
+                      <span id="vault-autocheck-label">Auto-Check: Every 1h</span>
                     </button>
                   </div>
                 </div>
@@ -579,7 +586,7 @@
                     <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
                   </svg>
                 </span>
-                <span id="mob-act-check-label" class="action-sheet-label">Verify All Health</span>
+                <span id="mob-act-check-label" class="action-sheet-label">Verify &amp; Clean All</span>
               </button>
               <button id="mob-act-rename" class="action-sheet-row" type="button">
                 <span class="action-sheet-icon">
@@ -588,6 +595,15 @@
                   </svg>
                 </span>
                 <span id="mob-act-rename-label" class="action-sheet-label">Normalize Labels</span>
+              </button>
+              <button id="mob-act-autocheck" class="action-sheet-row" type="button">
+                <span class="action-sheet-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                </span>
+                <span id="mob-act-autocheck-label" class="action-sheet-label">Auto-Check: Every 1h</span>
               </button>
               <button id="mob-act-worker" class="action-sheet-row" type="button">
                 <span class="action-sheet-icon">
@@ -696,7 +712,7 @@
       <span id="toast-text" class="lg-content"></span>
     </div>
 
-    <script src="liquid-glass.js?v=18"></script>
-    <script src="app.js?v=18"></script>
+    <script src="liquid-glass.js?v=19"></script>
+    <script src="app.js?v=19"></script>
   </body>
 </html>

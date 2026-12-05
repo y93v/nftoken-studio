@@ -2,6 +2,8 @@
  * Cloudflare Worker backend for Netflix NFToken Studio.
  * Bind a KV Namespace named `COOKIES_KV` in Worker Settings -> Bindings.
  * Required encrypted secret: `PIN` (configure in Worker Settings -> Variables & Secrets -> Secret).
+ * Optional Cron Trigger: add a schedule under Settings -> Trigger Events -> Cron Triggers
+ * for automatic background health checks, dead/no-sub pruning, and smart label sorting.
  */
 
 const NETFLIX_API_URL = "https://ios.prod.ftl.netflix.com/iosui/user/15.48";
@@ -471,18 +473,83 @@ async function sanitizeVaultItem(item) {
   };
 }
 
+function fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
+  const signal = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
+  return fetch(url, signal ? { ...options, signal } : options);
+}
+
+function normalizeAndSortVault(items) {
+  const sorted = [...(items || [])].sort(compareVaultItems);
+  const usedLowerNames = new Set();
+  let renamedCount = 0;
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const item = sorted[i];
+    const prevName = String(item.name || "").trim();
+    const normPlan = item.plan ? normalizePlanLabel(item.plan) : "";
+    let nextName = prevName;
+
+    if (normPlan || item.country) {
+      const base = formatSmartBaseName(normPlan, item.country);
+      nextName = assignUniqueFromSet(usedLowerNames, base);
+    } else if (item.lastStatus === "dead") {
+      nextName = assignUniqueFromSet(usedLowerNames, "Dead");
+    } else if (prevName && !usedLowerNames.has(prevName.toLowerCase())) {
+      usedLowerNames.add(prevName.toLowerCase());
+      nextName = prevName;
+    } else {
+      const m = prevName.match(/^(.*?)\s+(\d+)$/);
+      const fallbackBase = (m ? m[1] : prevName).trim() || "Account";
+      nextName = assignUniqueFromSet(usedLowerNames, fallbackBase);
+    }
+
+    if (nextName !== prevName || (normPlan && normPlan !== item.plan)) {
+      renamedCount += 1;
+    }
+    sorted[i] = {
+      ...item,
+      plan: normPlan || item.plan || null,
+      name: nextName,
+    };
+  }
+
+  return { items: sorted, renamedCount };
+}
+
+async function mapWithConcurrency(list, limit, workerFn) {
+  const size = list.length;
+  const out = new Array(size);
+  const maxWorkers = Math.max(1, Math.min(limit, size));
+  let cursor = 0;
+
+  async function runner() {
+    while (cursor < size) {
+      const idx = cursor;
+      cursor += 1;
+      out[idx] = await workerFn(list[idx], idx);
+    }
+  }
+
+  await Promise.all(Array.from({ length: maxWorkers }, () => runner()));
+  return out;
+}
+
 async function fetchAccountDetails(cookieHeader) {
   try {
-    const res = await fetch(ACCOUNT_URL, {
-      method: "GET",
-      headers: {
-        Cookie: cookieHeader,
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept-Language": "en-US,en;q=0.9",
+    const res = await fetchWithTimeout(
+      ACCOUNT_URL,
+      {
+        method: "GET",
+        headers: {
+          Cookie: cookieHeader,
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        redirect: "follow",
       },
-      redirect: "follow",
-    });
+      8500
+    );
     if (!res.ok || String(res.url || "").includes("/login")) {
       return null;
     }
@@ -534,21 +601,38 @@ async function probeNetflixCookie(cookies, includeDetails = true) {
     .map((k) => `${k}=${cookies[k]}`)
     .join("; ");
 
-  const tokenPromise = fetch(url.toString(), {
-    method: "GET",
-    headers: {
-      ...BASE_HEADERS,
-      Cookie: cookieHeader,
+  const tokenPromise = fetchWithTimeout(
+    url.toString(),
+    {
+      method: "GET",
+      headers: {
+        ...BASE_HEADERS,
+        Cookie: cookieHeader,
+      },
     },
-  });
+    8500
+  );
   const detailsPromise = includeDetails ? fetchAccountDetails(cookieHeader) : Promise.resolve(null);
 
-  const [res, details] = await Promise.all([tokenPromise, detailsPromise]);
-
-  if (!res.ok) {
+  let res;
+  let details;
+  try {
+    [res, details] = await Promise.all([tokenPromise, detailsPromise]);
+  } catch {
     return {
       alive: false,
-      hasActiveSub: false,
+      transient: true,
+      hasActiveSub: null,
+      reason: "Upstream request timed out",
+    };
+  }
+
+  if (!res.ok) {
+    const isTransient = res.status === 429 || res.status >= 500;
+    return {
+      alive: false,
+      transient: isTransient,
+      hasActiveSub: isTransient ? null : false,
       reason: `HTTP ${res.status}`,
     };
   }
@@ -578,6 +662,158 @@ async function probeNetflixCookie(cookies, includeDetails = true) {
       loginUrlPhone: `https://netflix.com/unsupported?nftoken=${token}`,
       loginUrlTv: `https://netflix.com/tv8?nftoken=${token}`,
     },
+  };
+}
+
+async function runBatchMaintenance(env, options = {}) {
+  const {
+    ids = null,
+    maxCount = 18,
+    concurrency = 5,
+    autoPrune = true,
+    autoNormalize = true,
+    persistTimestamps = false,
+  } = options;
+
+  let items = await readVault(env);
+  if (items.length === 0) {
+    return {
+      checkedCount: 0,
+      aliveActive: 0,
+      removedDead: 0,
+      removedNoSub: 0,
+      removedCount: 0,
+      renamedCount: 0,
+      remainingCount: 0,
+      results: [],
+      cookies: [],
+    };
+  }
+
+  let targets = [];
+  if (Array.isArray(ids) && ids.length > 0) {
+    const idSet = new Set(ids.slice(0, 10));
+    targets = items.filter((item) => idSet.has(item.id));
+  } else {
+    /* Cron mode: rotate by oldest checkedAt first, capped safely below Cloudflare's 50-subrequest limit */
+    const cap = Math.max(1, Math.min(Number(maxCount) || 18, 20));
+    targets = [...items]
+      .sort((a, b) => {
+        const ta = a.checkedAt ? Date.parse(a.checkedAt) || 0 : 0;
+        const tb = b.checkedAt ? Date.parse(b.checkedAt) || 0 : 0;
+        return ta - tb;
+      })
+      .slice(0, cap);
+  }
+
+  const poolSize = Math.max(1, Math.min(Number(concurrency) || 5, 6));
+  const probedList = await mapWithConcurrency(targets, poolSize, async (item) => {
+    const probe = await probeNetflixCookie(item.cookies, true);
+    return { id: item.id, probe, checkedAt: new Date().toISOString() };
+  });
+
+  const byId = new Map(probedList.map((entry) => [entry.id, entry]));
+  const results = [];
+  let aliveActive = 0;
+  let removedDead = 0;
+  let removedNoSub = 0;
+  let metadataChanged = false;
+  const nextItems = [];
+
+  for (const curItem of items) {
+    const hit = byId.get(curItem.id);
+    if (!hit) {
+      if (autoPrune && !Array.isArray(ids) && (curItem.lastStatus === "dead" || curItem.hasActiveSub === false)) {
+        if (curItem.lastStatus === "dead") removedDead += 1;
+        else removedNoSub += 1;
+        metadataChanged = true;
+        continue;
+      }
+      nextItems.push(curItem);
+      continue;
+    }
+
+    const { probe, checkedAt } = hit;
+    if (probe.transient) {
+      results.push({
+        id: curItem.id,
+        alive: curItem.lastStatus === "alive",
+        transient: true,
+        status: curItem.lastStatus || "unknown",
+        pruned: false,
+      });
+      nextItems.push(curItem);
+      continue;
+    }
+
+    const status = probe.alive ? "alive" : "dead";
+    const isDead = !probe.alive;
+    const isNoSub = probe.alive && probe.hasActiveSub === false;
+
+    results.push({
+      id: curItem.id,
+      alive: probe.alive,
+      status,
+      plan: probe.alive ? probe.plan : null,
+      country: probe.alive ? probe.country : null,
+      hasActiveSub: probe.hasActiveSub,
+      onHold: Boolean(probe.onHold),
+      pruned: Boolean(autoPrune && (isDead || isNoSub)),
+    });
+
+    if (autoPrune && (isDead || isNoSub)) {
+      if (isDead) removedDead += 1;
+      else removedNoSub += 1;
+      metadataChanged = true;
+      continue;
+    }
+
+    if (probe.alive && probe.hasActiveSub !== false) {
+      aliveActive += 1;
+    }
+
+    const updatedItem = {
+      ...curItem,
+      lastStatus: status,
+      checkedAt,
+      plan: probe.alive ? probe.plan ?? curItem.plan ?? null : null,
+      country: probe.alive ? probe.country ?? curItem.country ?? null : null,
+      hasActiveSub: probe.hasActiveSub !== null ? probe.hasActiveSub : curItem.hasActiveSub ?? null,
+      onHold: Boolean(probe.onHold),
+    };
+
+    if (hasVaultMetadataChanged(curItem, updatedItem)) {
+      metadataChanged = true;
+    }
+    nextItems.push(updatedItem);
+  }
+
+  let finalItems = nextItems;
+  let renamedCount = 0;
+  if (autoNormalize) {
+    const normalized = normalizeAndSortVault(nextItems);
+    finalItems = normalized.items;
+    renamedCount = normalized.renamedCount;
+  } else {
+    finalItems = nextItems.sort(compareVaultItems);
+  }
+
+  const removedCount = removedDead + removedNoSub;
+  const shouldWrite = metadataChanged || removedCount > 0 || renamedCount > 0 || (persistTimestamps && targets.length > 0);
+  if (shouldWrite) {
+    await writeVault(env, finalItems);
+  }
+
+  return {
+    checkedCount: targets.length,
+    aliveActive,
+    removedDead,
+    removedNoSub,
+    removedCount,
+    renamedCount,
+    remainingCount: finalItems.length,
+    results,
+    cookies: await Promise.all(finalItems.map(sanitizeVaultItem)),
   };
 }
 
@@ -654,39 +890,8 @@ export default {
       }
 
       if (request.method === "POST" && path === "/api/cookies/rename-all") {
-        const items = (await readVault(env)).sort(compareVaultItems);
-        const usedLowerNames = new Set();
-        let renamedCount = 0;
-
-        for (let i = 0; i < items.length; i += 1) {
-          const item = items[i];
-          const prevName = String(item.name || "").trim();
-          const normPlan = item.plan ? normalizePlanLabel(item.plan) : "";
-          let nextName = prevName;
-
-          if (normPlan || item.country) {
-            const base = formatSmartBaseName(normPlan, item.country);
-            nextName = assignUniqueFromSet(usedLowerNames, base);
-          } else if (item.lastStatus === "dead") {
-            nextName = assignUniqueFromSet(usedLowerNames, "Dead");
-          } else if (prevName && !usedLowerNames.has(prevName.toLowerCase())) {
-            usedLowerNames.add(prevName.toLowerCase());
-            nextName = prevName;
-          } else {
-            const m = prevName.match(/^(.*?)\s+(\d+)$/);
-            const fallbackBase = (m ? m[1] : prevName).trim() || "Account";
-            nextName = assignUniqueFromSet(usedLowerNames, fallbackBase);
-          }
-
-          if (nextName !== prevName || (normPlan && normPlan !== item.plan)) {
-            renamedCount += 1;
-          }
-          items[i] = {
-            ...item,
-            plan: normPlan || item.plan || null,
-            name: nextName,
-          };
-        }
+        const rawItems = await readVault(env);
+        const { items, renamedCount } = normalizeAndSortVault(rawItems);
 
         if (renamedCount > 0) {
           await writeVault(env, items);
@@ -972,6 +1177,25 @@ export default {
         });
       }
 
+      if (request.method === "POST" && path === "/api/check-batch") {
+        const body = await request.json().catch(() => ({}));
+        const ids = Array.isArray(body?.ids) ? body.ids.map(String).filter(Boolean) : null;
+        const autoPrune = body?.autoPrune !== false;
+        const autoNormalize = body?.autoNormalize !== false;
+        const concurrency = Number(body?.concurrency) || 5;
+
+        const summary = await runBatchMaintenance(env, {
+          ids,
+          maxCount: 10,
+          concurrency,
+          autoPrune,
+          autoNormalize,
+          persistTimestamps: false,
+        });
+
+        return jsonResponse(request, { ok: true, ...summary });
+      }
+
       if (request.method === "POST" && path === "/api/generate") {
         const body = await request.json().catch(() => ({}));
         let cookies = null;
@@ -995,19 +1219,28 @@ export default {
           return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
         }
 
-        const probe = await probeNetflixCookie(cookies, true);
+        const curItem = items && targetIdx !== -1 ? items[targetIdx] : null;
+        const recentlyVerified =
+          Boolean(curItem?.lastStatus === "alive" && curItem?.plan && curItem?.country && curItem?.checkedAt) &&
+          Date.now() - Date.parse(curItem.checkedAt) < 6 * 60 * 60 * 1000;
+
+        /* Skip slow HTML scraping on /api/generate when tier & country are already fresh */
+        const probe = await probeNetflixCookie(cookies, !recentlyVerified);
         const checkedAt = new Date().toISOString();
 
-        if (items && targetIdx !== -1) {
-          const curItem = items[targetIdx];
+        if (curItem) {
           const nextItem = {
             ...curItem,
             lastStatus: probe.alive ? "alive" : "dead",
             checkedAt,
-            plan: probe.alive ? probe.plan : null,
-            country: probe.alive ? probe.country : null,
-            hasActiveSub: probe.hasActiveSub,
-            onHold: Boolean(probe.onHold),
+            plan: probe.alive ? probe.plan ?? curItem.plan ?? null : null,
+            country: probe.alive ? probe.country ?? curItem.country ?? null : null,
+            hasActiveSub: probe.alive
+              ? probe.hasActiveSub !== null
+                ? probe.hasActiveSub
+                : curItem.hasActiveSub ?? null
+              : false,
+            onHold: probe.alive ? (probe.hasActiveSub !== null ? Boolean(probe.onHold) : Boolean(curItem.onHold)) : false,
           };
           /* Avoid burning daily KV write quota when generating a link for an unchanged account */
           if (hasVaultMetadataChanged(curItem, nextItem)) {
@@ -1035,5 +1268,18 @@ export default {
         500
       );
     }
+  },
+
+  async scheduled(controller, env, ctx) {
+    if (!env?.COOKIES_KV) return;
+    ctx.waitUntil(
+      runBatchMaintenance(env, {
+        maxCount: 18,
+        concurrency: 5,
+        autoPrune: true,
+        autoNormalize: true,
+        persistTimestamps: true,
+      }).catch(() => {})
+    );
   },
 };
