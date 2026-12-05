@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>NFToken — Session Vault</title>
-    <link rel="stylesheet" href="styles.css?v=20" />
+    <link rel="stylesheet" href="styles.css?v=21" />
   </head>
   <body>
     <!-- Original Sculpted Neutral Architectural Canvas -->
@@ -108,6 +108,12 @@
               <nav id="tier-filters" class="segmented-lens filter-lens" aria-label="Subscription tier filter">
                 <button type="button" class="filter-chip is-active" data-filter="all">
                   <span>All</span><small id="count-all">0</small>
+                </button>
+                <button type="button" class="filter-chip filter-chip-fav" data-filter="favorites" title="Favorites" aria-label="Favorites">
+                  <svg class="chip-star-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                  <small id="count-favorites">0</small>
                 </button>
                 <button type="button" class="filter-chip" data-filter="premium">
                   <span>Premium</span><small id="count-premium">0</small>
@@ -217,6 +223,13 @@
             <span id="mobile-nav-title" class="mobile-nav-title">Session</span>
 
             <div id="mobile-detail-actions" class="mobile-nav-orbs">
+              <button id="mobile-fav-btn" class="mobile-glass-orb fav-toggle-btn lg-material" data-lg="pill" type="button" aria-label="Toggle Favorite" aria-pressed="false">
+                <span class="lg-content">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                </span>
+              </button>
               <button id="mobile-edit-btn" class="mobile-glass-orb lg-material" data-lg="pill" type="button" aria-label="Edit Profile">
                 <span class="lg-content">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -390,6 +403,11 @@
                     <div id="dash-chosen-card" class="chosen-entity">
                       <div id="dash-chosen-summary" class="chosen-summary"></div>
                       <div class="entity-orb-actions">
+                        <button id="insp-fav-btn" class="glass-icon-btn glass-icon-sm fav-toggle-btn" type="button" title="Favorite Profile" aria-label="Toggle Favorite" aria-pressed="false">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                          </svg>
+                        </button>
                         <button id="insp-edit-btn" class="glass-icon-btn glass-icon-sm" type="button" title="Edit Profile" aria-label="Edit Profile">
                           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 20h9" />
@@ -709,7 +727,7 @@
       <span id="toast-text" class="lg-content"></span>
     </div>
 
-    <script src="liquid-glass.js?v=20"></script>
-    <script src="app.js?v=20"></script>
+    <script src="liquid-glass.js?v=21"></script>
+    <script src="app.js?v=21"></script>
   </body>
 </html>

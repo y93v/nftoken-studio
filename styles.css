@@ -58,6 +58,8 @@
   --dot-healthy: #32d74b;
   --dot-warn: #ffd60a;
   --dot-expired: #ff453a;
+  --fav-gold: #ffd60a;
+  --fav-gold-glow: rgba(255, 214, 10, 0.34);
   --destructive-bg: #ff453a;
 
   /* Depth Shadows */
@@ -114,6 +116,8 @@ html[data-theme="light"] {
   --dot-healthy: #248a3d;
   --dot-warn: #b25000;
   --dot-expired: #d70015;
+  --fav-gold: #d48806;
+  --fav-gold-glow: rgba(212, 136, 6, 0.24);
   --destructive-bg: #d70015;
 
   --shadow-dock: 0 18px 42px -10px rgba(16, 20, 28, 0.14), 0 3px 10px rgba(16, 20, 28, 0.06);
@@ -895,6 +899,77 @@ html[data-theme="light"] .pin-slot span {
   opacity: 0.62;
 }
 
+.filter-chip-fav .chip-star-icon {
+  color: var(--ink-tertiary);
+  transition: color 180ms ease, filter 180ms ease;
+}
+
+.filter-chip-fav.has-favs .chip-star-icon,
+.filter-chip-fav.is-active .chip-star-icon {
+  color: var(--fav-gold);
+  filter: drop-shadow(0 0 6px var(--fav-gold-glow));
+}
+
+/* Favorite Star Toggles & Inline Badge */
+.fav-toggle-btn.is-favorited {
+  color: var(--fav-gold);
+}
+
+.fav-toggle-btn.is-favorited svg {
+  fill: currentColor;
+  filter: drop-shadow(0 0 6px var(--fav-gold-glow));
+}
+
+.title-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title-fav-mark {
+  display: none;
+  color: var(--fav-gold);
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 5px var(--fav-gold-glow));
+}
+
+.row-fav-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink-tertiary);
+  opacity: 0.42;
+  flex-shrink: 0;
+  transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease, transform 160ms var(--ease-spring);
+}
+
+.ledger-row:hover .row-fav-btn,
+.ledger-row.is-selected .row-fav-btn,
+.row-fav-btn.is-favorited {
+  opacity: 1;
+}
+
+.row-fav-btn:hover {
+  background: var(--quiet-bg-hover);
+  color: var(--fav-gold);
+}
+
+.row-fav-btn:active {
+  transform: scale(0.88);
+}
+
+.row-fav-btn.is-favorited {
+  color: var(--fav-gold);
+}
+
+.row-fav-btn.is-favorited svg {
+  fill: currentColor;
+  filter: drop-shadow(0 0 6px var(--fav-gold-glow));
+}
+
 .dock-actions {
   display: flex;
   align-items: center;
@@ -1237,7 +1312,7 @@ html[data-theme="light"] .pin-slot span {
   text-align: left;
 }
 
-.card-titles span {
+.card-titles > span {
   display: block;
   font-size: 13px;
   color: var(--ink-secondary);
@@ -2114,6 +2189,12 @@ html[data-theme="light"] .pin-slot span {
     height: 44px;
   }
 
+  .row-fav-btn {
+    width: 44px;
+    height: 44px;
+    opacity: 0.72;
+  }
+
   .handoff-actions .mini-pill-btn,
   .handoff-actions .mini-pill-solid,
   .quick-tools .mini-pill-btn {
@@ -2547,6 +2628,22 @@ html[data-theme="light"] .pin-slot span {
     display: none;
   }
 
+  .ledger-row:not(.is-selected) .row-fav-btn {
+    display: none;
+  }
+
+  .ledger-row:not(.is-selected) .title-fav-mark {
+    display: inline-flex;
+  }
+
+  .ledger-row.is-selected .row-fav-btn {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+    background: var(--quiet-bg);
+    box-shadow: 0 0 0 0.5px var(--hairline);
+  }
+
   .ledger-row.is-selected .dash-choose-btn {
     display: inline-flex;
     align-items: center;
@@ -2883,6 +2980,14 @@ html[data-theme="light"] .pin-slot span {
 
 /* Narrow Compact Phones (320x568 & 360x800): Prevent Any Handoff Cramping or Overflow */
 @media (max-width: 374px) {
+  .ledger-row.is-selected .row-fav-btn {
+    display: none;
+  }
+
+  .ledger-row.is-selected .title-fav-mark {
+    display: inline-flex;
+  }
+
   .mobile-nav-bar {
     padding-left: max(10px, env(safe-area-inset-left));
     padding-right: max(10px, env(safe-area-inset-right));
@@ -2902,7 +3007,7 @@ html[data-theme="light"] .pin-slot span {
   }
 
   .mobile-nav-title {
-    font-size: 13.5px;
+    display: none;
   }
 
   .mobile-sync-inner span:last-child {

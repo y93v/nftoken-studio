@@ -6,10 +6,11 @@
   const STORAGE_THEME = "nf_studio_theme_v3";
   const STORAGE_AUTOCHECK_MINS = "nf_studio_autocheck_mins";
   const STORAGE_LAST_AUTOCHECK = "nf_studio_last_autocheck";
+  const STORAGE_LOCAL_FAVS = "nf_studio_local_favs";
   const SESSION_PIN = "nf_studio_pin";
   const PASSCODE_LENGTH = 6;
   const AUTOCHECK_PRESETS = [0, 30, 60, 120, 360];
-  const CHECK_BATCH_SIZE = 5;
+  const CHECK_BATCH_SIZE = 8;
 
   const state = {
     workerUrl: "",
@@ -67,6 +68,7 @@
     mobileBackBtn: document.getElementById("mobile-back-btn"),
     mobileNavTitle: document.getElementById("mobile-nav-title"),
     mobileDetailActions: document.getElementById("mobile-detail-actions"),
+    mobileFavBtn: document.getElementById("mobile-fav-btn"),
     mobileEditBtn: document.getElementById("mobile-edit-btn"),
     mobileDeleteBtn: document.getElementById("mobile-delete-btn"),
     mobileBusyBadge: document.getElementById("mobile-busy-badge"),
@@ -90,7 +92,9 @@
 
     tierFiltersEl: document.getElementById("tier-filters"),
     filterChips: Array.from(document.querySelectorAll("#tier-filters .filter-chip")),
+    favFilterChip: document.querySelector('#tier-filters .filter-chip[data-filter="favorites"]'),
     countAll: document.getElementById("count-all"),
+    countFavorites: document.getElementById("count-favorites"),
     countPremium: document.getElementById("count-premium"),
     countStandard: document.getElementById("count-standard"),
     countBasic: document.getElementById("count-basic"),
@@ -132,6 +136,7 @@
     inspectorActive: document.getElementById("inspector-active"),
     dashChosenCard: document.getElementById("dash-chosen-card"),
     dashChosenSummary: document.getElementById("dash-chosen-summary"),
+    inspFavBtn: document.getElementById("insp-fav-btn"),
     inspEditBtn: document.getElementById("insp-edit-btn"),
     inspDeleteBtn: document.getElementById("insp-delete-btn"),
 
@@ -245,15 +250,43 @@
     showToast(state.theme === "light" ? "Light Appearance" : "Dark Appearance");
   }
 
-  function formatRelativeDate(isoString) {
-    if (!isoString) return "Synced";
+  function readLocalFavIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_LOCAL_FAVS) || "[]");
+      return new Set(Array.isArray(raw) ? raw.map(String) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function writeLocalFavIds(vaultItems) {
+    try {
+      const ids = (vaultItems || []).filter((c) => c.favorite).map((c) => c.id);
+      localStorage.setItem(STORAGE_LOCAL_FAVS, JSON.stringify(ids));
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }
+
+  function hydrateFavorites(items) {
+    const localFavs = readLocalFavIds();
+    return (items || []).map((item) => ({
+      ...item,
+      favorite: typeof item.favorite === "boolean" ? item.favorite : localFavs.has(item.id),
+    }));
+  }
+
+  function formatLastChecked(isoString) {
+    if (!isoString) return "Not checked yet";
     const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return "Synced";
+    if (Number.isNaN(date.getTime())) return "Not checked yet";
     const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-    if (diffSec < 60) return "Verified moments ago";
-    if (diffSec < 3600) return `Verified ${Math.floor(diffSec / 60)}m ago`;
-    if (diffSec < 86400) return `Verified ${Math.floor(diffSec / 3600)}h ago`;
-    return `Verified ${date.toLocaleDateString()}`;
+    if (diffSec < 60) return "Checked just now";
+    if (diffSec < 3600) return `Checked ${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `Checked ${Math.floor(diffSec / 3600)}h ago`;
+    const datePart = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const timePart = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `Checked ${datePart} · ${timePart}`;
   }
 
   function formatExpiry(expiresMs) {
@@ -590,6 +623,9 @@
   }
 
   function compareCookiesByRank(a, b) {
+    const favA = a?.favorite ? 0 : 1;
+    const favB = b?.favorite ? 0 : 1;
+    if (favA !== favB) return favA - favB;
     const rankDiff = getPlanTierRank(a) - getPlanTierRank(b);
     if (rankDiff !== 0) return rankDiff;
     const aliveA = a?.lastStatus === "alive" ? 0 : 1;
@@ -654,15 +690,15 @@
 
   function formatCleanAccountSubtitle(item, cc) {
     const region = resolveRegionName(cc);
+    const checkedLabel = formatLastChecked(item?.checkedAt);
     if (item?.lastStatus === "dead") {
-      return region ? `${region} · Expired session` : "Expired session";
+      return region ? `${region} · Expired · ${checkedLabel}` : `Expired · ${checkedLabel}`;
     }
     if (item?.hasActiveSub === false) {
-      const subNote = item?.onHold ? "Payment on hold" : "No active plan";
-      return region ? `${region} · ${subNote}` : subNote;
+      const subNote = item?.onHold ? "On hold" : "No plan";
+      return region ? `${region} · ${subNote} · ${checkedLabel}` : `${subNote} · ${checkedLabel}`;
     }
-    const rel = formatRelativeDate(item?.updatedAt);
-    return region ? `${region} · ${rel}` : rel;
+    return region ? `${region} · ${checkedLabel}` : checkedLabel;
   }
 
   function createFlagBoxNode(cc) {
@@ -716,6 +752,7 @@
   /* ==================== FILTERING & TELEMETRY ==================== */
   function matchesTierFilter(item, filter) {
     if (filter === "all") return true;
+    if (filter === "favorites") return Boolean(item?.favorite);
     const rank = getPlanTierRank(item);
     if (filter === "inactive") {
       return item.lastStatus === "dead" || item.hasActiveSub === false || rank >= 75;
@@ -748,6 +785,7 @@
   function renderTelemetry() {
     const total = state.vault.length;
     const active = state.vault.filter((c) => c.lastStatus === "alive" && c.hasActiveSub !== false).length;
+    const favorites = state.vault.filter((c) => Boolean(c.favorite)).length;
     const premium = state.vault.filter((c) => matchesTierFilter(c, "premium")).length;
     const standard = state.vault.filter((c) => matchesTierFilter(c, "standard")).length;
     const basic = state.vault.filter((c) => matchesTierFilter(c, "basic")).length;
@@ -759,6 +797,8 @@
     els.kpiInactive.textContent = String(inactive);
 
     els.countAll.textContent = String(total);
+    if (els.countFavorites) els.countFavorites.textContent = String(favorites);
+    els.favFilterChip?.classList.toggle("has-favs", favorites > 0);
     els.countPremium.textContent = String(premium);
     els.countStandard.textContent = String(standard);
     els.countBasic.textContent = String(basic);
@@ -777,8 +817,9 @@
   async function loadVault() {
     try {
       const data = await apiRequest("/api/cookies");
-      state.vault = Array.isArray(data.cookies) ? data.cookies : [];
+      state.vault = hydrateFavorites(Array.isArray(data.cookies) ? data.cookies : []);
       state.vault.sort(compareCookiesByRank);
+      writeLocalFavIds(state.vault);
       if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
         state.selectedId = null;
         if (!state.quickMode) state.mobileFocus = false;
@@ -835,7 +876,42 @@
     els.checkStatusWrap.hidden = false;
   }
 
-  function buildIdentityNode(item) {
+  async function toggleFavoriteProfile(cookieId) {
+    const idx = state.vault.findIndex((c) => c.id === cookieId);
+    if (idx === -1) return;
+    const prev = Boolean(state.vault[idx].favorite);
+    const next = !prev;
+    state.vault[idx] = { ...state.vault[idx], favorite: next };
+    state.vault.sort(compareCookiesByRank);
+    writeLocalFavIds(state.vault);
+    renderStudio(false);
+    navigator.vibrate?.(10);
+    showToast(next ? "Added to Favorites ★" : "Removed from Favorites");
+
+    try {
+      const res = await apiRequest(`/api/cookies/${encodeURIComponent(cookieId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ favorite: next }),
+      });
+      if (res?.cookie) {
+        const curIdx = state.vault.findIndex((c) => c.id === cookieId);
+        if (curIdx !== -1) {
+          state.vault[curIdx] = {
+            ...state.vault[curIdx],
+            ...res.cookie,
+            favorite: typeof res.cookie.favorite === "boolean" ? res.cookie.favorite : next,
+          };
+          state.vault.sort(compareCookiesByRank);
+          writeLocalFavIds(state.vault);
+          renderStudio(false);
+        }
+      }
+    } catch {
+      /* Local favorite fallback remains saved until Worker is updated */
+    }
+  }
+
+  function buildIdentityNode(item, showInlineFavMark = true) {
     const cc = extractAccountCountry(item);
     const wrap = document.createElement("div");
     wrap.className = "card-identity";
@@ -844,14 +920,27 @@
     const titles = document.createElement("div");
     titles.className = "card-titles";
 
+    const titleLine = document.createElement("div");
+    titleLine.className = "title-row-line";
+
     const strong = document.createElement("strong");
     strong.setAttribute("dir", "auto");
     strong.textContent = formatCleanAccountTitle(item);
+    titleLine.appendChild(strong);
+
+    if (showInlineFavMark && item?.favorite) {
+      const favMark = document.createElement("i");
+      favMark.className = "title-fav-mark";
+      favMark.setAttribute("aria-label", "Favorite");
+      favMark.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+      titleLine.appendChild(favMark);
+    }
 
     const sub = document.createElement("span");
     sub.textContent = formatCleanAccountSubtitle(item, cc);
 
-    titles.append(strong, sub);
+    titles.append(titleLine, sub);
     wrap.append(flagBox, titles);
     return wrap;
   }
@@ -905,7 +994,9 @@
         const emptyFilter = document.createElement("div");
         emptyFilter.className = "session-idle";
         emptyFilter.innerHTML =
-          "<h3>No Matching Profiles</h3><p>Try clearing your search query or switching the tier lens above.</p>";
+          state.tierFilter === "favorites"
+            ? "<h3>No Favorite Profiles</h3><p>Tap the star icon on any profile to pin it here for instant access.</p>"
+            : "<h3>No Matching Profiles</h3><p>Try clearing your search query or switching the tier lens above.</p>";
         els.cookieRows.appendChild(emptyFilter);
       } else {
         for (const item of filtered) {
@@ -921,6 +1012,20 @@
           const trailing = document.createElement("div");
           trailing.className = "row-trailing";
           trailing.appendChild(createStatusBadge(item));
+
+          const favBtn = document.createElement("button");
+          favBtn.type = "button";
+          favBtn.className = `row-fav-btn${item.favorite ? " is-favorited" : ""}`;
+          favBtn.setAttribute("aria-label", item.favorite ? "Remove from Favorites" : "Add to Favorites");
+          favBtn.setAttribute("aria-pressed", String(Boolean(item.favorite)));
+          favBtn.title = item.favorite ? "Remove from Favorites" : "Add to Favorites";
+          favBtn.innerHTML =
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+          favBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleFavoriteProfile(item.id);
+          });
+          trailing.appendChild(favBtn);
 
           if (isSelected) {
             const chooseBtn = document.createElement("button");
@@ -1021,11 +1126,20 @@
       els.quickDrawer.hidden = true;
       els.dashChosenCard.hidden = false;
       els.dashChosenSummary.innerHTML = "";
-      els.dashChosenSummary.appendChild(buildIdentityNode(chosen));
+      els.dashChosenSummary.appendChild(buildIdentityNode(chosen, false));
+
+      const isFav = Boolean(chosen.favorite);
+      [els.inspFavBtn, els.mobileFavBtn].filter(Boolean).forEach((btn) => {
+        btn.classList.toggle("is-favorited", isFav);
+        btn.setAttribute("aria-pressed", String(isFav));
+        btn.title = isFav ? "Remove from Favorites" : "Add to Favorites";
+      });
+
       if (!els.checkStatusWrap || els.checkStatusWrap.hidden) {
         const badge = formatStatusBadgeLabel(chosen);
+        const lastCheckText = formatLastChecked(chosen.checkedAt);
         els.checkResultPill.className = badge.cls;
-        els.checkResultPill.textContent = `${badge.text} · Ready for Handoff`;
+        els.checkResultPill.textContent = `${badge.text} · ${lastCheckText}`;
         els.checkStatusWrap.hidden = false;
       }
     }
@@ -1222,8 +1336,9 @@
             removedNoSub += res.removedNoSub || 0;
             processed += res.checkedCount || slice.length;
             if (Array.isArray(res.cookies)) {
-              state.vault = res.cookies;
+              state.vault = hydrateFavorites(res.cookies);
               state.vault.sort(compareCookiesByRank);
+              writeLocalFavIds(state.vault);
               if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
                 state.selectedId = null;
                 state.lastLinks = null;
@@ -1257,13 +1372,14 @@
         if (isFinalBatch && !checkAllAborted) {
           try {
             const pruned = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
-            if (Array.isArray(pruned.cookies)) state.vault = pruned.cookies;
+            if (Array.isArray(pruned.cookies)) state.vault = hydrateFavorites(pruned.cookies);
           } catch {}
           try {
             const renamed = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
-            if (Array.isArray(renamed.cookies)) state.vault = renamed.cookies;
+            if (Array.isArray(renamed.cookies)) state.vault = hydrateFavorites(renamed.cookies);
           } catch {}
           state.vault.sort(compareCookiesByRank);
+          writeLocalFavIds(state.vault);
           if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
             state.selectedId = null;
             state.lastLinks = null;
@@ -1350,7 +1466,7 @@
               }),
             });
             if (Array.isArray(res.cookies)) {
-              state.vault = res.cookies;
+              state.vault = hydrateFavorites(res.cookies);
               state.vault.sort(compareCookiesByRank);
             }
             renderStudio();
@@ -1379,7 +1495,7 @@
         try {
           const renameRes = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
           if (Array.isArray(renameRes.cookies)) {
-            state.vault = renameRes.cookies;
+            state.vault = hydrateFavorites(renameRes.cookies);
             state.vault.sort(compareCookiesByRank);
           } else {
             await loadVault();
@@ -1500,8 +1616,9 @@
     try {
       try {
         const res = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
-        state.vault = Array.isArray(res.cookies) ? res.cookies : state.vault;
+        state.vault = Array.isArray(res.cookies) ? hydrateFavorites(res.cookies) : state.vault;
         state.vault.sort(compareCookiesByRank);
+        writeLocalFavIds(state.vault);
         showToast(`Cleaned ${res.removedCount || targets.length} inactive profile(s)`);
       } catch (err) {
         if (err.status !== 404) throw err;
@@ -1868,6 +1985,12 @@
       requestAnimationFrame(() => window.LiquidGlass?.refreshAll?.());
     };
 
+    const toggleSelectedFav = () => {
+      if (state.selectedId) toggleFavoriteProfile(state.selectedId);
+    };
+
+    els.inspFavBtn?.addEventListener("click", toggleSelectedFav);
+    els.mobileFavBtn?.addEventListener("click", toggleSelectedFav);
     els.inspEditBtn.addEventListener("click", openEditSelected);
     els.mobileEditBtn?.addEventListener("click", openEditSelected);
     els.inspDeleteBtn.addEventListener("click", openDeleteSelected);

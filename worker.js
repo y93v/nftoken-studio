@@ -395,6 +395,9 @@ function getPlanTierRank(item) {
 }
 
 function compareVaultItems(a, b) {
+  const favA = a?.favorite ? 0 : 1;
+  const favB = b?.favorite ? 0 : 1;
+  if (favA !== favB) return favA - favB;
   const rankDiff = getPlanTierRank(a) - getPlanTierRank(b);
   if (rankDiff !== 0) return rankDiff;
   const aliveA = a?.lastStatus === "alive" ? 0 : 1;
@@ -469,6 +472,7 @@ async function sanitizeVaultItem(item) {
     country: item.country || null,
     hasActiveSub: item.hasActiveSub ?? null,
     onHold: Boolean(item.onHold),
+    favorite: Boolean(item.favorite),
     fingerprint,
   };
 }
@@ -1054,7 +1058,8 @@ export default {
 
         if (request.method === "PUT") {
           const body = await request.json().catch(() => ({}));
-          const name = body?.name != null ? String(body.name).trim() : items[idx].name;
+          const hasNameUpdate = body?.name != null;
+          const name = hasNameUpdate ? String(body.name).trim() : items[idx].name;
           if (!name) {
             return jsonResponse(request, { ok: false, error: "Cookie name cannot be empty." }, 400);
           }
@@ -1083,12 +1088,16 @@ export default {
             cookieChanged = true;
           }
 
+          const favorite =
+            body?.favorite !== undefined ? Boolean(body.favorite) : Boolean(items[idx].favorite);
+
           items[idx] = {
             ...items[idx],
             name,
+            favorite,
             cookies: nextCookies,
             fingerprint: await hashNetflixId(nextCookies.NetflixId),
-            updatedAt: new Date().toISOString(),
+            updatedAt: hasNameUpdate || cookieChanged ? new Date().toISOString() : items[idx].updatedAt,
             ...(cookieChanged
               ? { lastStatus: null, checkedAt: null, plan: null, country: null, hasActiveSub: null, onHold: false }
               : {}),
@@ -1154,12 +1163,12 @@ export default {
             hasActiveSub: probe.hasActiveSub,
             onHold: Boolean(probe.onHold),
           };
-          /* Only consume a KV write if account status, plan, country, or label actually changed */
-          if (hasVaultMetadataChanged(curItem, nextItem)) {
+          /* Persist exact checkedAt timestamp on explicit manual check unless transient error */
+          if (!probe.transient) {
             items[targetIdx] = nextItem;
             await writeVault(env, items);
           }
-          updatedCookie = await sanitizeVaultItem(nextItem);
+          updatedCookie = await sanitizeVaultItem(probe.transient ? curItem : nextItem);
         }
 
         return jsonResponse(request, {
@@ -1182,7 +1191,7 @@ export default {
         const ids = Array.isArray(body?.ids) ? body.ids.map(String).filter(Boolean) : null;
         const autoPrune = body?.autoPrune !== false;
         const autoNormalize = body?.autoNormalize !== false;
-        const concurrency = Number(body?.concurrency) || 5;
+        const concurrency = Number(body?.concurrency) || 6;
 
         const summary = await runBatchMaintenance(env, {
           ids,
@@ -1190,7 +1199,7 @@ export default {
           concurrency,
           autoPrune,
           autoNormalize,
-          persistTimestamps: false,
+          persistTimestamps: true,
         });
 
         return jsonResponse(request, { ok: true, ...summary });
