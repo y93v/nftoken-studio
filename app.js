@@ -4,12 +4,9 @@
   const DEFAULT_WORKER_URL = "https://nftoken-worker.ooog8c.workers.dev";
   const STORAGE_WORKER = "nf_studio_worker_url";
   const STORAGE_THEME = "nf_studio_theme_v3";
-  const STORAGE_AUTOCHECK_MINS = "nf_studio_autocheck_mins";
-  const STORAGE_LAST_AUTOCHECK = "nf_studio_last_autocheck";
   const STORAGE_LOCAL_FAVS = "nf_studio_local_favs";
   const SESSION_PIN = "nf_studio_pin";
   const PASSCODE_LENGTH = 6;
-  const AUTOCHECK_PRESETS = [0, 30, 60, 120, 360];
   const CHECK_BATCH_SIZE = 8;
 
   const state = {
@@ -25,7 +22,6 @@
     deletingId: null,
     theme: "dark",
     lastLinks: null,
-    autoCheckMins: 60,
   };
 
   const els = {
@@ -86,8 +82,6 @@
     mobActCheckLabel: document.getElementById("mob-act-check-label"),
     mobActRename: document.getElementById("mob-act-rename"),
     mobActRenameLabel: document.getElementById("mob-act-rename-label"),
-    mobActAutoCheck: document.getElementById("mob-act-autocheck"),
-    mobActAutoCheckLabel: document.getElementById("mob-act-autocheck-label"),
     mobActWorker: document.getElementById("mob-act-worker"),
 
     tierFiltersEl: document.getElementById("tier-filters"),
@@ -116,8 +110,6 @@
     navQuickBtn: document.getElementById("nav-quick-btn"),
     vaultCheckAllBtn: document.getElementById("vault-check-all-btn"),
     vaultRenameAllBtn: document.getElementById("vault-rename-all-btn"),
-    vaultAutoCheckBtn: document.getElementById("vault-autocheck-btn"),
-    vaultAutoCheckLabel: document.getElementById("vault-autocheck-label"),
 
     ledgerContainer: document.getElementById("ledger-container"),
     ledgerSelectionPill: document.getElementById("ledger-selection-pill"),
@@ -189,7 +181,6 @@
   let pinBuffer = "";
   let unlockBusy = false;
   let toastTimer = null;
-  let autoCheckIntervalId = null;
   let dragDepth = 0;
   let filterLensCtrl = null;
   let modeLensCtrl = null;
@@ -497,64 +488,8 @@
     if (pinBuffer.length === PASSCODE_LENGTH) attemptUnlock(pinBuffer);
   }
 
-  function formatAutoCheckLabel(mins) {
-    if (!mins) return "Auto-Check: Off";
-    if (mins < 60) return `Auto-Check: Every ${mins}m`;
-    return `Auto-Check: Every ${mins / 60}h`;
-  }
-
-  function updateAutoCheckLabels() {
-    const text = formatAutoCheckLabel(state.autoCheckMins);
-    if (els.vaultAutoCheckLabel) els.vaultAutoCheckLabel.textContent = text;
-    if (els.mobActAutoCheckLabel) els.mobActAutoCheckLabel.textContent = text;
-  }
-
-  function cycleAutoCheckInterval() {
-    const idx = AUTOCHECK_PRESETS.indexOf(state.autoCheckMins);
-    const next = AUTOCHECK_PRESETS[(idx + 1) % AUTOCHECK_PRESETS.length];
-    state.autoCheckMins = next;
-    localStorage.setItem(STORAGE_AUTOCHECK_MINS, String(next));
-    updateAutoCheckLabels();
-    startAutoCheckMonitor();
-    showToast(next ? `Auto-verify & clean: Every ${next < 60 ? `${next}m` : `${next / 60}h`}` : "Auto-verify & clean turned off");
-  }
-
-  function stopAutoCheckMonitor() {
-    if (autoCheckIntervalId) {
-      clearInterval(autoCheckIntervalId);
-      autoCheckIntervalId = null;
-    }
-  }
-
-  function isAutoCheckDue() {
-    if (!state.pin || !state.workerUrl || !state.autoCheckMins || state.vault.length === 0) return false;
-    if (checkAllRunning || autoNameRunning || document.visibilityState !== "visible") return false;
-    const intervalMs = state.autoCheckMins * 60 * 1000;
-    const lastLocal = Number(localStorage.getItem(STORAGE_LAST_AUTOCHECK) || 0);
-    if (Date.now() - lastLocal < intervalMs) return false;
-
-    /* Respect server-side Cron freshness: skip if every item was already verified within the interval */
-    let oldestChecked = Infinity;
-    for (const item of state.vault) {
-      const ts = item.checkedAt ? Date.parse(item.checkedAt) || 0 : 0;
-      if (ts < oldestChecked) oldestChecked = ts;
-    }
-    return Date.now() - oldestChecked >= intervalMs;
-  }
-
-  function startAutoCheckMonitor() {
-    stopAutoCheckMonitor();
-    if (!state.autoCheckMins || !state.pin) return;
-    autoCheckIntervalId = setInterval(() => {
-      if (isAutoCheckDue()) {
-        handleCheckAllVault({ silent: true });
-      }
-    }, 60 * 1000);
-  }
-
   function showLockScreen() {
     closeToolsPopover();
-    stopAutoCheckMonitor();
     state.pin = "";
     state.vault = [];
     state.selectedId = null;
@@ -825,12 +760,6 @@
         if (!state.quickMode) state.mobileFocus = false;
       }
       renderStudio(true);
-      startAutoCheckMonitor();
-      if (isAutoCheckDue()) {
-        setTimeout(() => {
-          if (isAutoCheckDue()) handleCheckAllVault({ silent: true });
-        }, 3500);
-      }
     } catch (err) {
       if (err.status === 401) {
         showLockScreen();
@@ -1389,9 +1318,6 @@
         }
       }
 
-      if (!checkAllAborted && processed > 0) {
-        localStorage.setItem(STORAGE_LAST_AUTOCHECK, String(Date.now()));
-      }
       const totalRemoved = removedDead + removedNoSub;
       if (!silent || totalRemoved > 0) {
         const msg =
@@ -1635,12 +1561,6 @@
       }
       state.lastLinks = null;
       renderStudio(true);
-      startAutoCheckMonitor();
-      if (isAutoCheckDue()) {
-        setTimeout(() => {
-          if (isAutoCheckDue()) handleCheckAllVault({ silent: true });
-        }, 3500);
-      }
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1921,9 +1841,6 @@
       els.mobileActionsDialog?.close();
       handleAutoNameAll();
     });
-    els.mobActAutoCheck?.addEventListener("click", () => {
-      cycleAutoCheckInterval();
-    });
     els.mobActWorker?.addEventListener("click", () => {
       els.mobileActionsDialog?.close();
       openWorkerDialog();
@@ -2019,16 +1936,7 @@
 
     els.vaultCheckAllBtn.addEventListener("click", () => handleCheckAllVault({ silent: false }));
     els.vaultRenameAllBtn.addEventListener("click", handleAutoNameAll);
-    els.vaultAutoCheckBtn?.addEventListener("click", () => {
-      cycleAutoCheckInterval();
-    });
     els.vaultPruneBtn.addEventListener("click", handlePruneInactive);
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && isAutoCheckDue()) {
-        handleCheckAllVault({ silent: true });
-      }
-    });
 
     els.quickPasteBtn.addEventListener("click", async () => {
       try {
@@ -2227,11 +2135,6 @@
   /* ==================== BOOTSTRAP ==================== */
   async function init() {
     const savedTheme = localStorage.getItem(STORAGE_THEME) || "dark";
-    const savedAuto = localStorage.getItem(STORAGE_AUTOCHECK_MINS);
-    if (savedAuto !== null && AUTOCHECK_PRESETS.includes(Number(savedAuto))) {
-      state.autoCheckMins = Number(savedAuto);
-    }
-    updateAutoCheckLabels();
     document.documentElement.setAttribute("data-theme", savedTheme === "light" ? "light" : "dark");
     window.LiquidGlass?.init?.(savedTheme === "light" ? "light" : "dark");
     applyTheme(savedTheme);
