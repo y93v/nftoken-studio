@@ -977,7 +977,7 @@ export default {
           return jsonResponse(request, { ok: false, error: "No cookie files provided." }, 400);
         }
 
-        const items = await readVault(env);
+        let items = await readVault(env);
         const existingHashes = new Set();
         for (const it of items) {
           const h = it.fingerprint || (await hashNetflixId(it?.cookies?.NetflixId || ""));
@@ -1002,25 +1002,59 @@ export default {
             continue;
           }
           if (h) existingHashes.add(h);
+
+          const rawPlan = String(entry?.plan || "").trim();
+          const normPlan = rawPlan && rawPlan !== "-" ? normalizePlanLabel(rawPlan) : "";
+          const rawCountry = String(entry?.country || "").trim().toUpperCase();
+          const cleanCountry = rawCountry && rawCountry !== "-" ? rawCountry.slice(0, 8) : null;
+          const rawStatus = String(entry?.lastStatus || "").trim().toLowerCase();
+          const lastStatus = rawStatus === "alive" || rawStatus === "dead" ? rawStatus : null;
+          const hasActiveSub = typeof entry?.hasActiveSub === "boolean" ? entry.hasActiveSub : null;
+          const onHold = Boolean(entry?.onHold);
+          let checkedAt = null;
+          if (entry?.checkedAt && Number.isFinite(Date.parse(String(entry.checkedAt)))) {
+            checkedAt = new Date(String(entry.checkedAt)).toISOString();
+          } else if (lastStatus) {
+            checkedAt = now;
+          }
+
           let finalName = String(entry?.name || "").trim();
           if (!finalName) {
-            finalName = assignUniqueSmartName(items, "Cookie");
+            const base =
+              normPlan || cleanCountry
+                ? formatSmartBaseName(normPlan, cleanCountry)
+                : lastStatus === "dead"
+                  ? "Dead"
+                  : "Cookie";
+            finalName = assignUniqueSmartName(items, base);
           } else if (items.some((x) => String(x?.name || "").trim().toLowerCase() === finalName.toLowerCase())) {
             const m = finalName.match(/^(.*?)\s+(\d+)$/);
             const base = (m ? m[1] : finalName).trim() || "Account";
             finalName = assignUniqueSmartName(items, base);
           }
+
           items.unshift({
             id: crypto.randomUUID(),
             name: finalName,
             cookies: parsed.cookies,
             fingerprint: h,
             updatedAt: now,
+            ...(lastStatus ? { lastStatus } : {}),
+            ...(checkedAt ? { checkedAt } : {}),
+            ...(normPlan ? { plan: normPlan } : {}),
+            ...(cleanCountry ? { country: cleanCountry } : {}),
+            ...(hasActiveSub !== null ? { hasActiveSub } : {}),
+            ...(onHold ? { onHold: true } : {}),
           });
           addedCount += 1;
         }
 
         if (addedCount > 0) {
+          if (body?.autoNormalize) {
+            items = normalizeAndSortVault(items).items;
+          } else {
+            items.sort(compareVaultItems);
+          }
           await writeVault(env, items);
         }
 

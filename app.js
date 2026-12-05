@@ -1576,8 +1576,9 @@
           dup += res.duplicateCount || 0;
           inv += res.invalidCount || 0;
           if (Array.isArray(res.cookies)) {
-            state.vault = res.cookies;
+            state.vault = hydrateFavorites(res.cookies);
             state.vault.sort(compareCookiesByRank);
+            writeLocalFavIds(state.vault);
           }
         } catch (err) {
           if (err.status !== 404) throw err;
