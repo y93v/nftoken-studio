@@ -528,21 +528,21 @@
   }
 
   const PLAN_ADS_RE =
-    /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|광고|реклам/i;
+    /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?\b|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|廣告|광고|реклам/i;
 
   const PLAN_EXTRA_MEMBER_RE =
-    /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม/i;
+    /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|abonne[\s_-]*suppl\w*|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม|額外成員|额外成员/i;
 
   const PLAN_PREMIUM_RE =
-    /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум/i;
+    /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум|高級|高级/i;
 
   const PLAN_STANDARD_RE =
-    /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт/i;
+    /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт|標準|标准/i;
 
   const PLAN_BASIC_RE =
-    /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов/i;
+    /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов|基本/i;
 
-  const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル/i;
+  const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル|行動|手机|手機/i;
 
   function normalizePlanLabelClient(rawPlan) {
     const clean = decodeEscapesClient(rawPlan).replace(/\s+/g, " ").trim();
