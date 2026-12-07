@@ -17,7 +17,7 @@
   --bg-canvas: #1d2129;
 
   /* Content Layer (High-Readability Ground — Apple HIG: Never Stack Glass on Glass) */
-  --surface-ledger: rgba(21, 24, 31, 0.86);
+  --surface-ledger: rgba(21, 24, 31, 0.90);
   --surface-row-hover: rgba(255, 255, 255, 0.042);
   --surface-row-selected: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.075) 100%);
   --surface-well: rgba(12, 14, 19, 0.40);
@@ -79,7 +79,7 @@ html[data-theme="light"] {
 
   --bg-canvas: #e8ebf2;
 
-  --surface-ledger: rgba(255, 255, 255, 0.90);
+  --surface-ledger: rgba(255, 255, 255, 0.93);
   --surface-row-hover: rgba(16, 20, 28, 0.036);
   --surface-row-selected: linear-gradient(180deg, rgba(16, 20, 28, 0.072) 0%, rgba(16, 20, 28, 0.042) 100%);
   --surface-well: rgba(16, 20, 28, 0.052);
@@ -1182,8 +1182,6 @@ html[data-theme="light"] .pin-slot span {
   padding: 10px;
   border-radius: 28px;
   background: var(--surface-ledger);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   box-shadow:
     var(--shadow-ledger),
     inset 0 1px 0 var(--lg-bevel-bot),
@@ -1227,7 +1225,40 @@ html[data-theme="light"] .pin-slot span {
   cursor: pointer;
   outline: none;
   touch-action: manipulation;
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
   transition: background-color 150ms ease;
+}
+
+.ledger-row.is-selected {
+  content-visibility: visible;
+}
+
+.ledger-load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 12px 8px;
+}
+
+.ledger-load-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--quiet-bg);
+  border: 1px solid var(--hairline);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.ledger-load-btn:hover {
+  background: var(--quiet-hover);
+  color: var(--ink-primary);
 }
 
 .ledger-row:not(.is-selected):hover {

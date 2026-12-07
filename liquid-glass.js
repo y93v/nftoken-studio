@@ -242,11 +242,15 @@
     const h = Math.round(el.offsetHeight);
     if (w < 12 || h < 12) return;
 
+    const presetName = el.dataset.lg || "sheet";
+    const sizeKey = `${w}x${h}:${presetName}:${fastMobile ? "m" : "d"}`;
+    if (el._lgSizeKey === sizeKey && el._lgSig) return;
+
     const cs = getComputedStyle(el);
     const rawR = parseFloat(cs.borderTopLeftRadius) || 28;
     const radius = Math.min(rawR, Math.floor(w / 2), Math.floor(h / 2));
-    const presetName = el.dataset.lg || "sheet";
     const geomSig = `${w}x${h}r${Math.round(radius)}:${presetName}:${fastMobile ? "m" : "d"}`;
+    el._lgSizeKey = sizeKey;
     if (el._lgSig === geomSig) return;
     el._lgSig = geomSig;
 
@@ -314,6 +318,7 @@
   }
 
   let glassObserver = null;
+  let glassSurfaces = [];
   function observeGlassSurfaces() {
     if (!glassObserver && typeof ResizeObserver !== "undefined") {
       glassObserver = new ResizeObserver((entries) => {
@@ -322,10 +327,11 @@
         }
       });
     }
-    document.querySelectorAll("[data-lg]").forEach((el) => {
+    glassSurfaces = Array.from(document.querySelectorAll("[data-lg]"));
+    for (const el of glassSurfaces) {
       glassObserver?.observe(el);
       updateGlassElementFilter(el);
-    });
+    }
   }
 
   /* ==================== SCULPTED ARCHITECTURAL STUDIO BACKDROP ==================== */
@@ -479,11 +485,11 @@
 
     const tick = () => {
       pending = false;
-      const surfaces = document.querySelectorAll("[data-lg]");
-      for (const el of surfaces) {
+      const vh = window.innerHeight;
+      for (const el of glassSurfaces) {
         if (el.hidden || el.offsetParent === null) continue;
         const r = el.getBoundingClientRect();
-        if (r.bottom < -40 || r.top > window.innerHeight + 40) continue;
+        if (r.bottom < -40 || r.top > vh + 40) continue;
         el.style.setProperty("--px", `${Math.round(cx - r.left)}px`);
         el.style.setProperty("--py", `${Math.round(cy - r.top)}px`);
       }
@@ -492,7 +498,7 @@
     window.addEventListener(
       "pointermove",
       (e) => {
-        if (reducedMotionQuery.matches || e.pointerType === "touch") return;
+        if (reducedMotionQuery.matches || e.pointerType === "touch" || OPTICAL_TIER === "reduced") return;
         cx = e.clientX;
         cy = e.clientY;
         if (!pending) {
@@ -520,17 +526,27 @@
       { passive: true }
     );
 
-    /* Scroll-coupled subtle specular angle drift for living glass reflection on iOS & Android */
+    /* Scroll-coupled subtle specular angle drift scoped ONLY to optical mobile/iOS surfaces (never mutating :root!) */
     let scrollRaf = 0;
     window.addEventListener(
       "scroll",
       () => {
-        if (reducedMotionQuery.matches || scrollRaf) return;
+        if (
+          reducedMotionQuery.matches ||
+          scrollRaf ||
+          (OPTICAL_TIER !== "ios-optical" && OPTICAL_TIER !== "mobile-snell")
+        ) {
+          return;
+        }
         scrollRaf = requestAnimationFrame(() => {
           scrollRaf = 0;
           const y = window.scrollY || 0;
-          const drift = Math.sin(y * 0.008) * 14;
-          document.documentElement.style.setProperty("--lg-spec-angle", `${(135 + drift).toFixed(1)}deg`);
+          const angleVal = `${(135 + Math.sin(y * 0.008) * 14).toFixed(1)}deg`;
+          for (const el of glassSurfaces) {
+            if (!el.hidden && el.offsetParent !== null) {
+              el.style.setProperty("--lg-spec-angle", angleVal);
+            }
+          }
         });
       },
       { passive: true }
@@ -721,7 +737,12 @@
       paintStudioEnvironment(theme, true);
     },
     refreshAll() {
-      document.querySelectorAll("[data-lg]").forEach((el) => updateGlassElementFilter(el));
+      if (glassSurfaces.length === 0) {
+        glassSurfaces = Array.from(document.querySelectorAll("[data-lg]"));
+      }
+      for (const el of glassSurfaces) {
+        updateGlassElementFilter(el);
+      }
     },
     createSegmentedLens,
     createLedgerHighlighter,

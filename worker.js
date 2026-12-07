@@ -433,6 +433,15 @@ function isVaultItemPrunable(item) {
   return item?.lastStatus === "dead" || item?.hasActiveSub === false || isVaultItemHold(item);
 }
 
+const workerCollator =
+  typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
+
+function compareNaturalStrings(a, b) {
+  return workerCollator
+    ? workerCollator.compare(a, b)
+    : a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
 function compareVaultItems(a, b) {
   const favA = a?.favorite ? 0 : 1;
   const favB = b?.favorite ? 0 : 1;
@@ -444,12 +453,9 @@ function compareVaultItems(a, b) {
   if (aliveA !== aliveB) return aliveA - aliveB;
   const keyA = a?.plan || a?.country ? `${normalizePlanLabel(a.plan || "")} · ${String(a.country || "").toUpperCase()}` : String(a?.name || "");
   const keyB = b?.plan || b?.country ? `${normalizePlanLabel(b.plan || "")} · ${String(b.country || "").toUpperCase()}` : String(b?.name || "");
-  const keyDiff = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: "base" });
+  const keyDiff = compareNaturalStrings(keyA, keyB);
   if (keyDiff !== 0) return keyDiff;
-  return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
+  return compareNaturalStrings(String(a?.name || ""), String(b?.name || ""));
 }
 
 function countryCodeToFlagEmoji(code) {

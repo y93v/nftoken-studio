@@ -193,6 +193,40 @@
       ? new Intl.DisplayNames(["en"], { type: "region" })
       : null;
 
+  const clientCollator =
+    typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
+
+  const VISIBLE_WINDOW_STEP = 75;
+  let vaultById = new Map();
+  let renderedFiltered = [];
+  let renderedCount = 0;
+  let renderedLimit = VISIBLE_WINDOW_STEP;
+  let lastFilterKey = "";
+  let loadMoreObserver = null;
+
+  function parseSvgTemplate(markup) {
+    const t = document.createElement("template");
+    t.innerHTML = markup;
+    return t.content.firstElementChild;
+  }
+
+  const tplRowStarSvg = parseSvgTemplate(
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+  );
+  const tplInlineStarSvg = parseSvgTemplate(
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+  );
+  const tplChevronSvg = parseSvgTemplate(
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>'
+  );
+  const tplGlobeSvg = parseSvgTemplate(
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>'
+  );
+
+  function getCachedVaultItem(id) {
+    return id ? vaultById.get(id) || state.vault.find((c) => c.id === id) || null : null;
+  }
+
   function normalizeWorkerUrl(raw) {
     return String(raw || "").trim().replace(/\/+$/, "");
   }
@@ -569,11 +603,12 @@
 
   function getPlanTierRank(item) {
     if (!item) return 99;
+    if (typeof item._rank === "number") return item._rank;
     if (item.lastStatus === "dead") return 90;
     const rawPlanStr = String(item.plan || item.name || "");
     if (item.onHold || /on\s*hold/i.test(rawPlanStr)) return 75;
     if (item.hasActiveSub === false) return 80;
-    const norm = normalizePlanLabelClient(rawPlanStr).toLowerCase();
+    const norm = (item._normPlan !== undefined ? item._normPlan : normalizePlanLabelClient(rawPlanStr)).toLowerCase();
     if (norm === "free") return 80;
     if (norm.startsWith("premium")) return 10;
     if (norm === "standard") return 20;
@@ -588,6 +623,12 @@
     return 65;
   }
 
+  function compareNaturalClient(a, b) {
+    return clientCollator
+      ? clientCollator.compare(a, b)
+      : a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  }
+
   function compareCookiesByRank(a, b) {
     const favA = a?.favorite ? 0 : 1;
     const favB = b?.favorite ? 0 : 1;
@@ -597,16 +638,11 @@
     const aliveA = a?.lastStatus === "alive" ? 0 : 1;
     const aliveB = b?.lastStatus === "alive" ? 0 : 1;
     if (aliveA !== aliveB) return aliveA - aliveB;
-    const ccA = extractAccountCountry(a);
-    const ccB = extractAccountCountry(b);
-    const keyA = a?.plan || ccA ? `${normalizePlanLabelClient(a.plan || "")} · ${ccA}` : String(a?.name || "");
-    const keyB = b?.plan || ccB ? `${normalizePlanLabelClient(b.plan || "")} · ${ccB}` : String(b?.name || "");
-    const keyDiff = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: "base" });
+    const keyA = a?._sortKey ?? String(a?.name || "");
+    const keyB = b?._sortKey ?? String(b?.name || "");
+    const keyDiff = keyA === keyB ? 0 : compareNaturalClient(keyA, keyB);
     if (keyDiff !== 0) return keyDiff;
-    return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
-      numeric: true,
-      sensitivity: "base",
-    });
+    return compareNaturalClient(String(a?.name || ""), String(b?.name || ""));
   }
 
   function countryCodeToFlagEmoji(code) {
@@ -684,6 +720,7 @@
       img.src = `https://flagcdn.com/w40/${iso.toLowerCase()}.png`;
       img.alt = iso;
       img.loading = "lazy";
+      img.decoding = "async";
 
       const fb = document.createElement("span");
       fb.className = "country-flag-fallback";
@@ -697,8 +734,7 @@
       box.title = resolveRegionName(iso);
       box.append(img, fb);
     } else {
-      box.innerHTML =
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
+      box.appendChild(tplGlobeSvg.cloneNode(true));
     }
     return box;
   }
@@ -706,7 +742,7 @@
   function formatStatusBadgeLabel(item) {
     if (item.lastStatus === "dead") return { cls: "tier-indicator is-expired", text: "Expired" };
     if (item.lastStatus !== "alive") return { cls: "tier-indicator", text: "Unverified" };
-    const cleanPlan = normalizePlanLabelClient(item.plan);
+    const cleanPlan = item._normPlan !== undefined ? item._normPlan : normalizePlanLabelClient(item.plan);
     if (item.hasActiveSub === false) {
       return { cls: "tier-indicator is-warn", text: item.onHold ? "On Hold" : "Inactive" };
     }
@@ -714,18 +750,71 @@
   }
 
   function createStatusBadge(item) {
-    const info = formatStatusBadgeLabel(item);
     const span = document.createElement("span");
+    if (item._badgeCls) {
+      span.className = item._badgeCls;
+      span.textContent = item._badgeText;
+      return span;
+    }
+    const info = formatStatusBadgeLabel(item);
     span.className = info.cls;
     span.textContent = info.text;
     return span;
+  }
+
+  function prepareVaultItem(item) {
+    if (!item || typeof item !== "object") return item;
+    const cc = extractAccountCountry(item);
+    const normPlan = normalizePlanLabelClient(item.plan || "");
+    const normSortPlan = normalizePlanLabelClient(item.plan || item.name || "");
+    item._cc = cc;
+    item._normPlan = normPlan;
+    delete item._rank;
+    item._rank = getPlanTierRank(item);
+    item._cleanTitle = formatCleanAccountTitle(item);
+    item._subtitle = formatCleanAccountSubtitle(item, cc);
+    const badge = formatStatusBadgeLabel(item);
+    item._badgeCls = badge.cls;
+    item._badgeText = badge.text;
+    item._sortKey = item.plan || cc ? `${normSortPlan} · ${cc}` : String(item.name || "");
+    const region = resolveRegionName(cc);
+    item._searchHay = [
+      item.name,
+      item._cleanTitle,
+      item.plan,
+      normPlan,
+      cc,
+      region,
+      countryCodeToFlagEmoji(cc),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return item;
+  }
+
+  function syncVaultState(rawCookies, persistLocalFavs = true) {
+    const hydrated = hydrateFavorites(Array.isArray(rawCookies) ? rawCookies : []);
+    for (let i = 0; i < hydrated.length; i += 1) {
+      prepareVaultItem(hydrated[i]);
+    }
+    hydrated.sort(compareCookiesByRank);
+    state.vault = hydrated;
+    vaultById = new Map(hydrated.map((c) => [c.id, c]));
+    if (persistLocalFavs) writeLocalFavIds(hydrated);
+    if (state.selectedId && !vaultById.has(state.selectedId)) {
+      state.selectedId = null;
+      state.lastLinks = null;
+      if (!state.quickMode) state.mobileFocus = false;
+    }
+    return hydrated;
   }
 
   /* ==================== FILTERING & TELEMETRY ==================== */
   function matchesTierFilter(item, filter) {
     if (filter === "all") return true;
     if (filter === "favorites") return Boolean(item?.favorite);
-    const rank = getPlanTierRank(item);
+    const rank = typeof item._rank === "number" ? item._rank : getPlanTierRank(item);
     if (filter === "inactive") {
       return item.lastStatus === "dead" || item.hasActiveSub === false || rank >= 75;
     }
@@ -738,30 +827,33 @@
 
   function matchesSearchQuery(item, query) {
     if (!query) return true;
-    const cc = extractAccountCountry(item);
-    const hay = [
-      item.name,
-      formatCleanAccountTitle(item),
-      item.plan,
-      normalizePlanLabelClient(item.plan),
-      cc,
-      resolveRegionName(cc),
-      countryCodeToFlagEmoji(cc),
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
+    const hay = item._searchHay || String(item.name || "").toLowerCase();
     return hay.includes(query);
   }
 
   function renderTelemetry() {
-    const total = state.vault.length;
-    const active = state.vault.filter((c) => c.lastStatus === "alive" && c.hasActiveSub !== false).length;
-    const favorites = state.vault.filter((c) => Boolean(c.favorite)).length;
-    const premium = state.vault.filter((c) => matchesTierFilter(c, "premium")).length;
-    const standard = state.vault.filter((c) => matchesTierFilter(c, "standard")).length;
-    const basic = state.vault.filter((c) => matchesTierFilter(c, "basic")).length;
-    const inactive = state.vault.filter((c) => matchesTierFilter(c, "inactive")).length;
+    const vault = state.vault;
+    const total = vault.length;
+    let active = 0;
+    let favorites = 0;
+    let premium = 0;
+    let standard = 0;
+    let basic = 0;
+    let inactive = 0;
+
+    for (let i = 0; i < total; i += 1) {
+      const c = vault[i];
+      const rank = typeof c._rank === "number" ? c._rank : getPlanTierRank(c);
+      if (c.favorite) favorites += 1;
+      if (c.lastStatus === "dead" || c.hasActiveSub === false || rank >= 75) {
+        inactive += 1;
+      } else {
+        if (c.lastStatus === "alive") active += 1;
+        if (rank === 10) premium += 1;
+        else if (rank === 20 || rank === 30) standard += 1;
+        else if (rank >= 40 && rank <= 54) basic += 1;
+      }
+    }
 
     els.kpiTotal.textContent = String(total);
     els.kpiActive.textContent = String(active);
@@ -789,13 +881,7 @@
   async function loadVault() {
     try {
       const data = await apiRequest("/api/cookies");
-      state.vault = hydrateFavorites(Array.isArray(data.cookies) ? data.cookies : []);
-      state.vault.sort(compareCookiesByRank);
-      writeLocalFavIds(state.vault);
-      if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
-        state.selectedId = null;
-        if (!state.quickMode) state.mobileFocus = false;
-      }
+      syncVaultState(data.cookies);
       renderStudio(true);
     } catch (err) {
       if (err.status === 401) {
@@ -812,7 +898,7 @@
     if (idx === -1) return;
     const prev = state.vault[idx];
     const nextStatus = res.status || (res.alive ? "alive" : "dead");
-    state.vault[idx] = {
+    const updated = prepareVaultItem({
       ...prev,
       name: res.cookie?.name ? res.cookie.name : prev.name,
       lastStatus: nextStatus,
@@ -821,7 +907,9 @@
       country: res.country !== undefined ? res.country : prev.country,
       hasActiveSub: res.hasActiveSub !== undefined ? res.hasActiveSub : prev.hasActiveSub,
       onHold: res.onHold !== undefined ? Boolean(res.onHold) : prev.onHold,
-    };
+    });
+    state.vault[idx] = updated;
+    vaultById.set(cookieId, updated);
     state.vault.sort(compareCookiesByRank);
   }
 
@@ -847,7 +935,9 @@
     if (idx === -1) return;
     const prev = Boolean(state.vault[idx].favorite);
     const next = !prev;
-    state.vault[idx] = { ...state.vault[idx], favorite: next };
+    const nextItem = prepareVaultItem({ ...state.vault[idx], favorite: next });
+    state.vault[idx] = nextItem;
+    vaultById.set(cookieId, nextItem);
     state.vault.sort(compareCookiesByRank);
     writeLocalFavIds(state.vault);
     renderStudio(false);
@@ -862,11 +952,13 @@
       if (res?.cookie) {
         const curIdx = state.vault.findIndex((c) => c.id === cookieId);
         if (curIdx !== -1) {
-          state.vault[curIdx] = {
+          const synced = prepareVaultItem({
             ...state.vault[curIdx],
             ...res.cookie,
             favorite: typeof res.cookie.favorite === "boolean" ? res.cookie.favorite : next,
-          };
+          });
+          state.vault[curIdx] = synced;
+          vaultById.set(cookieId, synced);
           state.vault.sort(compareCookiesByRank);
           writeLocalFavIds(state.vault);
           renderStudio(false);
@@ -878,7 +970,7 @@
   }
 
   function buildIdentityNode(item, showInlineFavMark = true) {
-    const cc = extractAccountCountry(item);
+    const cc = item._cc !== undefined ? item._cc : extractAccountCountry(item);
     const wrap = document.createElement("div");
     wrap.className = "card-identity";
 
@@ -891,20 +983,19 @@
 
     const strong = document.createElement("strong");
     strong.setAttribute("dir", "auto");
-    strong.textContent = formatCleanAccountTitle(item);
+    strong.textContent = item._cleanTitle || formatCleanAccountTitle(item);
     titleLine.appendChild(strong);
 
     if (showInlineFavMark && item?.favorite) {
       const favMark = document.createElement("i");
       favMark.className = "title-fav-mark";
       favMark.setAttribute("aria-label", "Favorite");
-      favMark.innerHTML =
-        '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+      favMark.appendChild(tplInlineStarSvg.cloneNode(true));
       titleLine.appendChild(favMark);
     }
 
     const sub = document.createElement("span");
-    sub.textContent = formatCleanAccountSubtitle(item, cc);
+    sub.textContent = item._subtitle || formatCleanAccountSubtitle(item, cc);
 
     titles.append(titleLine, sub);
     wrap.append(flagBox, titles);
@@ -915,6 +1006,160 @@
     state.mobileFocus = true;
     renderStudio();
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function buildLedgerRowNode(item, isSelected) {
+    const row = document.createElement("div");
+    row.className = isSelected ? "ledger-row is-selected" : "ledger-row";
+    row.dataset.id = item.id;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(isSelected));
+    row.setAttribute("tabindex", "0");
+
+    const trailing = document.createElement("div");
+    trailing.className = "row-trailing";
+    trailing.appendChild(createStatusBadge(item));
+
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = item.favorite ? "row-fav-btn is-favorited" : "row-fav-btn";
+    favBtn.setAttribute("aria-label", item.favorite ? "Remove from Favorites" : "Add to Favorites");
+    favBtn.setAttribute("aria-pressed", String(Boolean(item.favorite)));
+    favBtn.title = item.favorite ? "Remove from Favorites" : "Add to Favorites";
+    favBtn.appendChild(tplRowStarSvg.cloneNode(true));
+    trailing.appendChild(favBtn);
+
+    if (isSelected) {
+      const chooseBtn = document.createElement("button");
+      chooseBtn.type = "button";
+      chooseBtn.className = "dash-choose-btn";
+      chooseBtn.textContent = "Choose →";
+      trailing.appendChild(chooseBtn);
+    }
+
+    const chevron = document.createElement("span");
+    chevron.className = "row-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.appendChild(tplChevronSvg.cloneNode(true));
+    trailing.appendChild(chevron);
+
+    row.append(buildIdentityNode(item), trailing);
+    return row;
+  }
+
+  function renderLoadMoreFooter() {
+    const existing = els.cookieRows.querySelector("#ledger-load-more");
+    if (existing) existing.remove();
+    if (loadMoreObserver) loadMoreObserver.disconnect();
+
+    const remaining = renderedFiltered.length - renderedCount;
+    if (remaining <= 0) return;
+
+    const wrap = document.createElement("div");
+    wrap.id = "ledger-load-more";
+    wrap.className = "ledger-load-more";
+
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.id = "ledger-load-more-btn";
+    moreBtn.className = "ledger-load-btn";
+    moreBtn.textContent = `Show ${Math.min(VISIBLE_WINDOW_STEP, remaining)} more (${remaining} left)`;
+
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.id = "ledger-load-all-btn";
+    allBtn.className = "ledger-load-btn";
+    allBtn.textContent = `Show all (${renderedFiltered.length})`;
+
+    wrap.append(moreBtn, allBtn);
+    els.cookieRows.appendChild(wrap);
+
+    if (typeof IntersectionObserver !== "undefined") {
+      if (!loadMoreObserver) {
+        loadMoreObserver = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((e) => e.isIntersecting)) {
+              appendMoreLedgerRows(VISIBLE_WINDOW_STEP);
+            }
+          },
+          { rootMargin: "500px 0px" }
+        );
+      }
+      loadMoreObserver.observe(wrap);
+    }
+  }
+
+  function appendMoreLedgerRows(step = VISIBLE_WINDOW_STEP) {
+    if (renderedCount >= renderedFiltered.length) return;
+    const footer = els.cookieRows.querySelector("#ledger-load-more");
+    if (footer) footer.remove();
+    if (loadMoreObserver) loadMoreObserver.disconnect();
+
+    const nextEnd = Math.min(renderedFiltered.length, renderedCount + step);
+    const frag = document.createDocumentFragment();
+    for (let i = renderedCount; i < nextEnd; i += 1) {
+      const item = renderedFiltered[i];
+      const isSelected = !state.quickMode && state.selectedId === item.id;
+      frag.appendChild(buildLedgerRowNode(item, isSelected));
+    }
+    els.cookieRows.appendChild(frag);
+    renderedCount = nextEnd;
+    renderedLimit = Math.max(renderedLimit, renderedCount);
+    renderLoadMoreFooter();
+  }
+
+  function selectProfileInPlace(itemId) {
+    if (state.selectedId === itemId && !state.quickMode) {
+      if (window.matchMedia("(max-width: 980px)").matches) {
+        openMobileInspector();
+      }
+      return;
+    }
+
+    const wasEmptyOrQuick = state.quickMode || !state.selectedId;
+    state.quickMode = false;
+    state.selectedId = itemId;
+    state.lastLinks = null;
+    setCheckPill(null, "");
+
+    const prevSelected = els.cookieRows.querySelector(".ledger-row.is-selected");
+    if (prevSelected && prevSelected.dataset.id !== itemId) {
+      prevSelected.classList.remove("is-selected");
+      prevSelected.setAttribute("aria-selected", "false");
+      prevSelected.querySelector(".dash-choose-btn")?.remove();
+    }
+
+    const rows = els.cookieRows.children;
+    let targetRow = null;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].dataset?.id === itemId) {
+        targetRow = rows[i];
+        break;
+      }
+    }
+    if (targetRow) {
+      targetRow.classList.add("is-selected");
+      targetRow.setAttribute("aria-selected", "true");
+      const trailing = targetRow.querySelector(".row-trailing");
+      if (trailing && !trailing.querySelector(".dash-choose-btn")) {
+        const chooseBtn = document.createElement("button");
+        chooseBtn.type = "button";
+        chooseBtn.className = "dash-choose-btn";
+        chooseBtn.textContent = "Choose →";
+        const chevron = trailing.querySelector(".row-chevron");
+        trailing.insertBefore(chooseBtn, chevron || null);
+      }
+    }
+
+    renderInspector();
+
+    requestAnimationFrame(() => {
+      ledgerHighlightCtrl?.sync(false);
+      if (wasEmptyOrQuick) {
+        modeLensCtrl?.sync(true);
+        window.LiquidGlass?.refreshAll?.();
+      }
+    });
   }
 
   function renderStudio(immediateSprings = false) {
@@ -942,13 +1187,26 @@
       chip.classList.toggle("is-active", chip.dataset.filter === state.tierFilter);
     });
 
-    const sortedAll = [...state.vault].sort(compareCookiesByRank);
     const q = state.searchQuery.trim().toLowerCase();
-    const filtered = sortedAll.filter(
-      (c) => matchesTierFilter(c, state.tierFilter) && matchesSearchQuery(c, q)
-    );
+    const nextFilterKey = `${state.tierFilter}::${q}`;
+    if (nextFilterKey !== lastFilterKey) {
+      lastFilterKey = nextFilterKey;
+      renderedLimit = VISIBLE_WINDOW_STEP;
+    }
 
+    const filtered = [];
+    for (let i = 0; i < state.vault.length; i += 1) {
+      const c = state.vault[i];
+      if (matchesTierFilter(c, state.tierFilter) && matchesSearchQuery(c, q)) {
+        filtered.push(c);
+      }
+    }
+    renderedFiltered = filtered;
+
+    if (loadMoreObserver) loadMoreObserver.disconnect();
     els.cookieRows.innerHTML = "";
+    renderedCount = 0;
+
     if (state.vault.length === 0) {
       els.ledgerContainer.hidden = true;
       els.dashEmpty.hidden = false;
@@ -965,86 +1223,24 @@
             : "<h3>No Matching Profiles</h3><p>Try clearing your search query or switching the tier lens above.</p>";
         els.cookieRows.appendChild(emptyFilter);
       } else {
-        for (const item of filtered) {
-          const row = document.createElement("div");
-          row.className = "ledger-row";
-          row.dataset.id = item.id;
-          const isSelected = !state.quickMode && state.selectedId === item.id;
-          row.classList.toggle("is-selected", isSelected);
-          row.setAttribute("role", "option");
-          row.setAttribute("aria-selected", String(isSelected));
-          row.setAttribute("tabindex", "0");
-
-          const trailing = document.createElement("div");
-          trailing.className = "row-trailing";
-          trailing.appendChild(createStatusBadge(item));
-
-          const favBtn = document.createElement("button");
-          favBtn.type = "button";
-          favBtn.className = `row-fav-btn${item.favorite ? " is-favorited" : ""}`;
-          favBtn.setAttribute("aria-label", item.favorite ? "Remove from Favorites" : "Add to Favorites");
-          favBtn.setAttribute("aria-pressed", String(Boolean(item.favorite)));
-          favBtn.title = item.favorite ? "Remove from Favorites" : "Add to Favorites";
-          favBtn.innerHTML =
-            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-          favBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggleFavoriteProfile(item.id);
-          });
-          trailing.appendChild(favBtn);
-
-          if (isSelected) {
-            const chooseBtn = document.createElement("button");
-            chooseBtn.type = "button";
-            chooseBtn.className = "dash-choose-btn";
-            chooseBtn.textContent = "Choose →";
-            chooseBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              openMobileInspector();
-            });
-            trailing.appendChild(chooseBtn);
+        let initialCap = renderedLimit;
+        if (state.selectedId && !state.quickMode) {
+          const selIdx = filtered.findIndex((c) => c.id === state.selectedId);
+          if (selIdx >= initialCap) {
+            initialCap = Math.min(filtered.length, selIdx + 20);
+            renderedLimit = initialCap;
           }
-
-          const chevron = document.createElement("span");
-          chevron.className = "row-chevron";
-          chevron.setAttribute("aria-hidden", "true");
-          chevron.innerHTML =
-            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
-          trailing.appendChild(chevron);
-
-          row.append(buildIdentityNode(item), trailing);
-
-          const onSelectRow = () => {
-            if (state.selectedId !== item.id || state.quickMode) {
-              state.quickMode = false;
-              state.selectedId = item.id;
-              state.lastLinks = null;
-              setCheckPill(null, "");
-              renderStudio(false);
-            } else if (window.matchMedia("(max-width: 980px)").matches) {
-              openMobileInspector();
-            }
-          };
-
-          row.addEventListener("click", onSelectRow);
-          row.addEventListener("keydown", (e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onSelectRow();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const rows = Array.from(els.cookieRows.querySelectorAll(".ledger-row"));
-              const idx = rows.indexOf(row);
-              const next = rows[idx + (e.key === "ArrowDown" ? 1 : -1)];
-              if (next) {
-                next.focus();
-                next.click();
-              }
-            }
-          });
-
-          els.cookieRows.appendChild(row);
         }
+        const end = Math.min(filtered.length, initialCap);
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < end; i += 1) {
+          const item = filtered[i];
+          const isSelected = !state.quickMode && state.selectedId === item.id;
+          frag.appendChild(buildLedgerRowNode(item, isSelected));
+        }
+        els.cookieRows.appendChild(frag);
+        renderedCount = end;
+        renderLoadMoreFooter();
       }
     }
 
@@ -1308,14 +1504,7 @@
             removedNoSub += res.removedNoSub || 0;
             processed += res.checkedCount || slice.length;
             if (Array.isArray(res.cookies)) {
-              state.vault = hydrateFavorites(res.cookies);
-              state.vault.sort(compareCookiesByRank);
-              writeLocalFavIds(state.vault);
-              if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
-                state.selectedId = null;
-                state.lastLinks = null;
-                if (!state.quickMode) state.mobileFocus = false;
-              }
+              syncVaultState(res.cookies);
             }
             renderStudio();
             continue;
@@ -1342,20 +1531,19 @@
         renderStudio();
 
         if (isFinalBatch && !checkAllAborted) {
+          let latestCookies = null;
           try {
             const pruned = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
-            if (Array.isArray(pruned.cookies)) state.vault = hydrateFavorites(pruned.cookies);
+            if (Array.isArray(pruned.cookies)) latestCookies = pruned.cookies;
           } catch {}
           try {
             const renamed = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
-            if (Array.isArray(renamed.cookies)) state.vault = hydrateFavorites(renamed.cookies);
+            if (Array.isArray(renamed.cookies)) latestCookies = renamed.cookies;
           } catch {}
-          state.vault.sort(compareCookiesByRank);
-          writeLocalFavIds(state.vault);
-          if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
-            state.selectedId = null;
-            state.lastLinks = null;
-            if (!state.quickMode) state.mobileFocus = false;
+          if (latestCookies) {
+            syncVaultState(latestCookies);
+          } else {
+            syncVaultState(state.vault);
           }
           renderStudio();
         }
@@ -1435,8 +1623,7 @@
               }),
             });
             if (Array.isArray(res.cookies)) {
-              state.vault = hydrateFavorites(res.cookies);
-              state.vault.sort(compareCookiesByRank);
+              syncVaultState(res.cookies, false);
             }
             renderStudio();
             continue;
@@ -1464,8 +1651,7 @@
         try {
           const renameRes = await apiRequest("/api/cookies/rename-all", { method: "POST", body: "{}" });
           if (Array.isArray(renameRes.cookies)) {
-            state.vault = hydrateFavorites(renameRes.cookies);
-            state.vault.sort(compareCookiesByRank);
+            syncVaultState(renameRes.cookies, false);
           } else {
             await loadVault();
           }
@@ -1545,9 +1731,7 @@
           dup += res.duplicateCount || 0;
           inv += res.invalidCount || 0;
           if (Array.isArray(res.cookies)) {
-            state.vault = hydrateFavorites(res.cookies);
-            state.vault.sort(compareCookiesByRank);
-            writeLocalFavIds(state.vault);
+            syncVaultState(res.cookies);
           }
         } catch (err) {
           if (err.status !== 404) throw err;
@@ -1588,9 +1772,9 @@
     try {
       try {
         const res = await apiRequest("/api/cookies/prune", { method: "POST", body: "{}" });
-        state.vault = Array.isArray(res.cookies) ? hydrateFavorites(res.cookies) : state.vault;
-        state.vault.sort(compareCookiesByRank);
-        writeLocalFavIds(state.vault);
+        if (Array.isArray(res.cookies)) {
+          syncVaultState(res.cookies);
+        }
         showToast(`Cleaned ${res.removedCount || targets.length} inactive profile(s)`);
       } catch (err) {
         if (err.status !== 404) throw err;
@@ -1599,10 +1783,6 @@
         }
         await loadVault();
         showToast(`Cleaned ${targets.length} inactive profile(s)`);
-      }
-      if (state.selectedId && !state.vault.some((c) => c.id === state.selectedId)) {
-        state.selectedId = null;
-        if (!state.quickMode) state.mobileFocus = false;
       }
       state.lastLinks = null;
       renderStudio(true);
@@ -1977,6 +2157,53 @@
         chip.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
         renderStudio(false);
       });
+    });
+
+    els.cookieRows.addEventListener("click", (e) => {
+      if (e.target.closest("#ledger-load-all-btn")) {
+        appendMoreLedgerRows(renderedFiltered.length);
+        return;
+      }
+      if (e.target.closest("#ledger-load-more-btn")) {
+        appendMoreLedgerRows(VISIBLE_WINDOW_STEP);
+        return;
+      }
+      if (e.target.closest(".dash-choose-btn")) {
+        e.stopPropagation();
+        openMobileInspector();
+        return;
+      }
+      const favBtn = e.target.closest(".row-fav-btn");
+      if (favBtn) {
+        e.stopPropagation();
+        const row = favBtn.closest(".ledger-row[data-id]");
+        if (row?.dataset.id) toggleFavoriteProfile(row.dataset.id);
+        return;
+      }
+      const row = e.target.closest(".ledger-row[data-id]");
+      if (row?.dataset.id) {
+        selectProfileInPlace(row.dataset.id);
+      }
+    });
+
+    els.cookieRows.addEventListener("keydown", (e) => {
+      const row = e.target.closest(".ledger-row[data-id]");
+      if (!row?.dataset.id) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectProfileInPlace(row.dataset.id);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        let next = e.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+        if (next && next.id === "ledger-load-more") {
+          appendMoreLedgerRows(VISIBLE_WINDOW_STEP);
+          next = row.nextElementSibling;
+        }
+        if (next && next.classList.contains("ledger-row")) {
+          next.focus();
+          selectProfileInPlace(next.dataset.id);
+        }
+      }
     });
 
     els.vaultCheckAllBtn.addEventListener("click", () => handleCheckAllVault({ silent: false }));
