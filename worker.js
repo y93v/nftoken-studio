@@ -357,22 +357,47 @@ function decodeJsonEscaped(raw) {
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 }
 
+function stripCombiningMarks(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "");
+}
+
+const PLAN_ADS_RE =
+  /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|광고|реклам/i;
+
+const PLAN_EXTRA_MEMBER_RE =
+  /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม/i;
+
+const PLAN_PREMIUM_RE =
+  /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум/i;
+
+const PLAN_STANDARD_RE =
+  /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт/i;
+
+const PLAN_BASIC_RE =
+  /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов/i;
+
+const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル/i;
+
 function normalizePlanLabel(rawPlan) {
   const clean = decodeJsonEscaped(String(rawPlan || "")).replace(/\s+/g, " ").trim();
   if (!clean) return "";
   const isHold = /on\s*hold/i.test(clean);
-  const low = clean.toLowerCase();
-  const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama|with_ads/i.test(low);
+  const low = stripCombiningMarks(clean).toLowerCase();
+  const hasAds = PLAN_ADS_RE.test(low);
 
   let tier = clean;
-  if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(low)) {
+  if (PLAN_EXTRA_MEMBER_RE.test(low)) {
+    tier = hasAds ? "Extra Member Ads" : "Extra Member";
+  } else if (PLAN_PREMIUM_RE.test(low)) {
     tier = "Premium";
-  } else if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(low)) {
+  } else if (PLAN_STANDARD_RE.test(low)) {
     tier = hasAds ? "Standard Ads" : "Standard";
-  } else if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(low)) {
+  } else if (PLAN_BASIC_RE.test(low)) {
     tier = hasAds ? "Basic Ads" : "Basic";
-  } else if (/mobile|m[oó]vil/i.test(low)) {
-    tier = "Mobile";
+  } else if (PLAN_MOBILE_RE.test(low)) {
+    tier = hasAds ? "Mobile Ads" : "Mobile";
   } else if (/\bfree\b|no\s*active/i.test(low)) {
     tier = "Free";
   }
@@ -382,16 +407,33 @@ function normalizePlanLabel(rawPlan) {
 function getPlanTierRank(item) {
   if (!item) return 99;
   if (item.lastStatus === "dead") return 90;
-  const planStr = String(item.plan || item.name || "").toLowerCase();
-  if (item.onHold || /on\s*hold/i.test(planStr)) return 75;
-  if (item.hasActiveSub === false || /\bfree\b/i.test(planStr)) return 80;
-  const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama/i.test(planStr);
-  if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(planStr)) return 10;
-  if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(planStr)) return hasAds ? 30 : 20;
-  if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(planStr)) return hasAds ? 45 : 40;
-  if (/mobile|m[oó]vil/i.test(planStr)) return 50;
+  const rawPlanStr = String(item.plan || item.name || "");
+  if (item.onHold || /on\s*hold/i.test(rawPlanStr)) return 75;
+  if (item.hasActiveSub === false) return 80;
+  const norm = normalizePlanLabel(rawPlanStr).toLowerCase();
+  if (norm === "free") return 80;
+  if (norm.startsWith("premium")) return 10;
+  if (norm === "standard") return 20;
+  if (norm === "standard ads") return 30;
+  if (norm === "basic") return 40;
+  if (norm === "basic ads") return 45;
+  if (norm.startsWith("mobile")) return 50;
+  if (norm.startsWith("extra member")) return 52;
   if (item.lastStatus === "alive") return 55;
   return 65;
+}
+
+function getMaxStreamsForPlan(plan, onHold = false, hasActiveSub = true) {
+  if (onHold || hasActiveSub === false) return 0;
+  const norm = normalizePlanLabel(plan).toLowerCase();
+  if (norm.startsWith("premium")) return 4;
+  if (norm.startsWith("standard")) return 2;
+  if (norm.startsWith("basic") || norm.startsWith("mobile") || norm.startsWith("extra member")) return 1;
+  return null;
+}
+
+function isExtraMemberPlan(plan) {
+  return normalizePlanLabel(plan).toLowerCase().startsWith("extra member");
 }
 
 function compareVaultItems(a, b) {
@@ -428,7 +470,7 @@ function formatSmartBaseName(plan, country) {
   } else if (flag) {
     base = `Account · ${flag}`;
   }
-  return base.slice(0, 52).trim() || "Account";
+  return Array.from(base).slice(0, 52).join("").trim() || "Account";
 }
 
 function assignUniqueSmartName(items, baseName, excludeId = null) {
@@ -538,6 +580,15 @@ async function mapWithConcurrency(list, limit, workerFn) {
   return out;
 }
 
+const HOLD_FLAG_RE =
+  /"(?:isOnHold|isPaymentOnHold|paymentHold|isAccountOnHold|hasPaymentHold|hasHold|isInGracePeriod|accountOnHold|onHold)"\s*:\s*true/i;
+const HOLD_STATUS_KEY_RE =
+  /"(?:holdStatus|billingHoldStatus|paymentHoldStatus)"\s*:\s*"(?!none|false|ok|no_hold|no)([^"]+)"/i;
+const HOLD_TEXT_RE =
+  /(?:\b(?:your\s+account|your\s+membership|subscription|payment)\s+(?:is\s+)?on\s+hold\b|data-uia=["'][^"']*(?:on-hold|payment-hold|hold-alert|retry-payment)[^"']*["'])/i;
+const HOLD_URL_RE = /\/(?:youraccountpayment|payment-hold|managepayment|simplemember\/hold)\b/i;
+const HOLD_MEMBERSHIP_STATUSES = new Set(["ON_HOLD", "PAYMENT_HOLD", "PAST_DUE", "HOLD", "SUSPENDED"]);
+
 async function fetchAccountDetails(cookieHeader) {
   try {
     const res = await fetchWithTimeout(
@@ -554,26 +605,38 @@ async function fetchAccountDetails(cookieHeader) {
       },
       8500
     );
-    if (!res.ok || String(res.url || "").includes("/login")) {
+    const finalUrl = String(res.url || "").toLowerCase();
+    if (res.status === 401 || finalUrl.includes("/login")) {
+      return { dead: true };
+    }
+    if (res.status === 429 || res.status === 403 || res.status >= 500) {
+      return { transient: true };
+    }
+    if (!res.ok) {
       return null;
     }
+
     const html = await res.text();
     const planM =
       html.match(/"localizedPlanName"\s*:\s*\{[^}]*"value"\s*:\s*"([^"]+)"/) ||
-      html.match(/"planName"\s*:\s*"([^"]+)"/);
+      html.match(/"localizedPlanName"\s*:\s*"([^"]+)"/) ||
+      html.match(/"planName"\s*:\s*"([^"]+)"/) ||
+      html.match(/"plan"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/);
     const countryM =
       html.match(/"countryOfSignup"\s*:\s*"([^"]+)"/) ||
       html.match(/"currentCountry"\s*:\s*"([^"]+)"/);
-    const holdM = html.match(/"isOnHold"\s*:\s*(true|false)/);
     const statusM = html.match(/"membershipStatus"\s*:\s*"([^"]+)"/);
 
     const rawPlan = planM ? decodeJsonEscaped(planM[1]) : "";
     const plan = normalizePlanLabel(rawPlan);
     const country = countryM ? countryM[1].trim().toUpperCase() : "";
-    const onHold = holdM ? holdM[1] === "true" : false;
-    const membershipStatus = statusM ? statusM[1] : "";
+    const membershipStatus = statusM ? statusM[1].trim().toUpperCase() : "";
 
-    if (!plan && !membershipStatus && !country) {
+    const holdFlag = HOLD_FLAG_RE.test(html) || HOLD_STATUS_KEY_RE.test(html) || HOLD_TEXT_RE.test(html);
+    const urlHold = HOLD_URL_RE.test(finalUrl);
+    const onHold = holdFlag || urlHold || HOLD_MEMBERSHIP_STATUSES.has(membershipStatus);
+
+    if (!plan && !membershipStatus && !country && !onHold) {
       return null;
     }
 
@@ -583,45 +646,132 @@ async function fetchAccountDetails(cookieHeader) {
       Boolean(plan) &&
       plan.toLowerCase() !== "free";
 
+    const finalPlan = onHold
+      ? plan && !/on\s*hold/i.test(plan)
+        ? `${plan} (On Hold)`
+        : plan || "On Hold"
+      : plan || membershipStatus || "Free";
+
     return {
-      plan: onHold ? (plan && !/on hold/i.test(plan) ? `${plan} (On Hold)` : plan || "On Hold") : plan || membershipStatus || "Free",
+      dead: false,
+      transient: false,
+      plan: finalPlan,
       country: country || null,
       onHold,
       membershipStatus: membershipStatus || null,
       hasActiveSub,
+      extraMember: isExtraMemberPlan(finalPlan),
+      maxStreams: getMaxStreamsForPlan(finalPlan, onHold, hasActiveSub),
     };
+  } catch {
+    return { transient: true };
+  }
+}
+
+async function fetchRecentDevicesSummary(cookieHeader) {
+  try {
+    const res = await fetchWithTimeout(
+      "https://www.netflix.com/ManageAccountAccess",
+      {
+        method: "GET",
+        headers: {
+          Cookie: cookieHeader,
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        redirect: "follow",
+      },
+      7000
+    );
+    if (!res.ok || String(res.url || "").toLowerCase().includes("/login")) {
+      return null;
+    }
+    const html = await res.text();
+    const deviceIds = new Set();
+    const esnRe = /"deviceType"\s*:\s*"([^"]+)"|"esn"\s*:\s*"([^"]{8,})"/g;
+    let m;
+    while ((m = esnRe.exec(html)) !== null) {
+      deviceIds.add(m[2] || `${m[1]}-${deviceIds.size}`);
+    }
+    const recentPlayHits = (html.match(/"lastUsedTime"|"lastPlayedTime"|"lastActivityTime"/g) || []).length;
+    return deviceIds.size > 0 || recentPlayHits > 0
+      ? { listedDevices: deviceIds.size || recentPlayHits }
+      : null;
   } catch {
     return null;
   }
 }
 
-async function probeNetflixCookie(cookies, includeDetails = true) {
+async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = true) {
+  const cookieHeader = COOKIE_KEYS.filter((k) => cookies[k])
+    .map((k) => `${k}=${cookies[k]}`)
+    .join("; ");
+
+  let details = null;
+  if (includeDetails) {
+    /* Verify YourAccount first so Dead / No-Sub / On-Hold accounts NEVER waste an NFToken request */
+    details = await fetchAccountDetails(cookieHeader);
+    if (details?.dead) {
+      return {
+        alive: false,
+        hasActiveSub: false,
+        reason: "Expired or invalid session",
+      };
+    }
+    if (details && !details.transient && details.hasActiveSub === false) {
+      return {
+        alive: true,
+        expires: null,
+        plan: details.plan ?? null,
+        country: details.country ?? null,
+        onHold: Boolean(details.onHold),
+        hasActiveSub: false,
+        extraMember: Boolean(details.extraMember),
+        maxStreams: 0,
+        reason: details.onHold ? "Subscription is On Hold (payment issue)" : "No active paid plan",
+      };
+    }
+    if (!verifyToken && details?.transient) {
+      return {
+        alive: false,
+        transient: true,
+        hasActiveSub: null,
+        reason: "Account check throttled or timed out",
+      };
+    }
+    if (!verifyToken && details && !details.transient && details.hasActiveSub === true) {
+      return {
+        alive: true,
+        expires: null,
+        plan: details.plan ?? null,
+        country: details.country ?? null,
+        onHold: false,
+        hasActiveSub: true,
+        extraMember: Boolean(details.extraMember),
+        maxStreams: details.maxStreams ?? getMaxStreamsForPlan(details.plan, false, true),
+      };
+    }
+  }
+
   const url = new URL(NETFLIX_API_URL);
   for (const [key, val] of Object.entries(QUERY_PARAMS)) {
     url.searchParams.set(key, val);
   }
 
-  const cookieHeader = COOKIE_KEYS.filter((k) => cookies[k])
-    .map((k) => `${k}=${cookies[k]}`)
-    .join("; ");
-
-  const tokenPromise = fetchWithTimeout(
-    url.toString(),
-    {
-      method: "GET",
-      headers: {
-        ...BASE_HEADERS,
-        Cookie: cookieHeader,
-      },
-    },
-    8500
-  );
-  const detailsPromise = includeDetails ? fetchAccountDetails(cookieHeader) : Promise.resolve(null);
-
   let res;
-  let details;
   try {
-    [res, details] = await Promise.all([tokenPromise, detailsPromise]);
+    res = await fetchWithTimeout(
+      url.toString(),
+      {
+        method: "GET",
+        headers: {
+          ...BASE_HEADERS,
+          Cookie: cookieHeader,
+        },
+      },
+      8500
+    );
   } catch {
     return {
       alive: false,
@@ -652,13 +802,19 @@ async function probeNetflixCookie(cookies, includeDetails = true) {
     };
   }
 
+  const resolvedPlan = details && !details.transient ? details.plan ?? null : null;
+  const resolvedActive = details && !details.transient ? details.hasActiveSub : null;
+  const resolvedHold = Boolean(details && !details.transient ? details.onHold : false);
+
   return {
     alive: true,
     expires: tokenData.expires ?? null,
-    plan: details?.plan ?? null,
-    country: details?.country ?? null,
-    onHold: Boolean(details?.onHold),
-    hasActiveSub: details ? details.hasActiveSub : null,
+    plan: resolvedPlan,
+    country: details && !details.transient ? details.country ?? null : null,
+    onHold: resolvedHold,
+    hasActiveSub: resolvedActive,
+    extraMember: resolvedPlan ? isExtraMemberPlan(resolvedPlan) : false,
+    maxStreams: resolvedPlan ? getMaxStreamsForPlan(resolvedPlan, resolvedHold, resolvedActive) : null,
     result: {
       token,
       expires: tokenData.expires ?? null,
@@ -672,11 +828,12 @@ async function probeNetflixCookie(cookies, includeDetails = true) {
 async function runBatchMaintenance(env, options = {}) {
   const {
     ids = null,
-    maxCount = 18,
-    concurrency = 5,
+    maxCount = 38,
+    concurrency = 6,
     autoPrune = true,
     autoNormalize = true,
     persistTimestamps = false,
+    verifyToken = false,
   } = options;
 
   let items = await readVault(env);
@@ -699,8 +856,8 @@ async function runBatchMaintenance(env, options = {}) {
     const idSet = new Set(ids.slice(0, 10));
     targets = items.filter((item) => idSet.has(item.id));
   } else {
-    /* Cron mode: rotate by oldest checkedAt first, capped safely below Cloudflare's 50-subrequest limit */
-    const cap = Math.max(1, Math.min(Number(maxCount) || 18, 20));
+    /* Cron mode: YourAccount-first uses ~1 subrequest/account, safely checking up to 38 under 50-subrequest limit */
+    const cap = Math.max(1, Math.min(Number(maxCount) || 38, 40));
     targets = [...items]
       .sort((a, b) => {
         const ta = a.checkedAt ? Date.parse(a.checkedAt) || 0 : 0;
@@ -710,9 +867,9 @@ async function runBatchMaintenance(env, options = {}) {
       .slice(0, cap);
   }
 
-  const poolSize = Math.max(1, Math.min(Number(concurrency) || 5, 6));
+  const poolSize = Math.max(1, Math.min(Number(concurrency) || 6, 8));
   const probedList = await mapWithConcurrency(targets, poolSize, async (item) => {
-    const probe = await probeNetflixCookie(item.cookies, true);
+    const probe = await probeNetflixCookie(item.cookies, true, verifyToken);
     return { id: item.id, probe, checkedAt: new Date().toISOString() };
   });
 
@@ -1170,7 +1327,14 @@ export default {
           return jsonResponse(request, { ok: false, error: "Provide cookieId or rawCookie." }, 400);
         }
 
-        const probe = await probeNetflixCookie(cookies);
+        const probe = await probeNetflixCookie(cookies, true, true);
+        let deviceSummary = null;
+        if (body?.deep && probe.alive && probe.hasActiveSub !== false) {
+          const cookieHeader = COOKIE_KEYS.filter((k) => cookies[k])
+            .map((k) => `${k}=${cookies[k]}`)
+            .join("; ");
+          deviceSummary = await fetchRecentDevicesSummary(cookieHeader);
+        }
         const checkedAt = new Date().toISOString();
         const status = probe.alive ? "alive" : "dead";
         let updatedCookie = null;
@@ -1213,6 +1377,9 @@ export default {
           country: probe.country ?? null,
           hasActiveSub: probe.hasActiveSub ?? null,
           onHold: Boolean(probe.onHold),
+          extraMember: Boolean(probe.extraMember),
+          maxStreams: probe.maxStreams ?? null,
+          listedDevices: deviceSummary?.listedDevices ?? null,
           expires: probe.expires ?? null,
           reason: probe.reason ?? null,
           checkedAt,
@@ -1264,11 +1431,18 @@ export default {
 
         const curItem = items && targetIdx !== -1 ? items[targetIdx] : null;
         const recentlyVerified =
-          Boolean(curItem?.lastStatus === "alive" && curItem?.plan && curItem?.country && curItem?.checkedAt) &&
+          Boolean(
+            curItem?.lastStatus === "alive" &&
+              curItem?.plan &&
+              curItem?.country &&
+              curItem?.checkedAt &&
+              !curItem?.onHold &&
+              curItem?.hasActiveSub !== false
+          ) &&
           Date.now() - Date.parse(curItem.checkedAt) < 6 * 60 * 60 * 1000;
 
-        /* Skip slow HTML scraping on /api/generate when tier & country are already fresh */
-        const probe = await probeNetflixCookie(cookies, !recentlyVerified);
+        /* Skip slow HTML scraping on /api/generate when active subscription is already fresh */
+        const probe = await probeNetflixCookie(cookies, !recentlyVerified, true);
         const checkedAt = new Date().toISOString();
 
         if (curItem) {
@@ -1299,6 +1473,19 @@ export default {
             400
           );
         }
+        if (probe.hasActiveSub === false) {
+          return jsonResponse(
+            request,
+            {
+              ok: false,
+              onHold: Boolean(probe.onHold),
+              error: probe.onHold
+                ? "Subscription is On Hold (payment issue). Stopped before generating NFToken."
+                : "Account has no active paid subscription.",
+            },
+            400
+          );
+        }
 
         return jsonResponse(request, { ok: true, ...probe.result });
       }
@@ -1317,11 +1504,12 @@ export default {
     if (!env?.COOKIES_KV) return;
     ctx.waitUntil(
       runBatchMaintenance(env, {
-        maxCount: 18,
-        concurrency: 5,
+        maxCount: 38,
+        concurrency: 6,
         autoPrune: true,
         autoNormalize: true,
         persistTimestamps: true,
+        verifyToken: false,
       }).catch(() => {})
     );
   },

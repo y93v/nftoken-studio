@@ -521,21 +521,46 @@
       .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
   }
 
+  function stripCombiningMarksClient(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "");
+  }
+
+  const PLAN_ADS_RE =
+    /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|광고|реклам/i;
+
+  const PLAN_EXTRA_MEMBER_RE =
+    /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม/i;
+
+  const PLAN_PREMIUM_RE =
+    /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум/i;
+
+  const PLAN_STANDARD_RE =
+    /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт/i;
+
+  const PLAN_BASIC_RE =
+    /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов/i;
+
+  const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル/i;
+
   function normalizePlanLabelClient(rawPlan) {
     const clean = decodeEscapesClient(rawPlan).replace(/\s+/g, " ").trim();
     if (!clean) return "";
     const isHold = /on\s*hold/i.test(clean);
-    const low = clean.toLowerCase();
-    const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama|with_ads/i.test(low);
+    const low = stripCombiningMarksClient(clean).toLowerCase();
+    const hasAds = PLAN_ADS_RE.test(low);
     let tier = clean;
-    if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(low)) {
+    if (PLAN_EXTRA_MEMBER_RE.test(low)) {
+      tier = hasAds ? "Extra Member Ads" : "Extra Member";
+    } else if (PLAN_PREMIUM_RE.test(low)) {
       tier = "Premium";
-    } else if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(low)) {
+    } else if (PLAN_STANDARD_RE.test(low)) {
       tier = hasAds ? "Standard Ads" : "Standard";
-    } else if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(low)) {
+    } else if (PLAN_BASIC_RE.test(low)) {
       tier = hasAds ? "Basic Ads" : "Basic";
-    } else if (/mobile|m[oó]vil/i.test(low)) {
-      tier = "Mobile";
+    } else if (PLAN_MOBILE_RE.test(low)) {
+      tier = hasAds ? "Mobile Ads" : "Mobile";
     } else if (/\bfree\b|no\s*active/i.test(low)) {
       tier = "Free";
     }
@@ -545,14 +570,18 @@
   function getPlanTierRank(item) {
     if (!item) return 99;
     if (item.lastStatus === "dead") return 90;
-    const planStr = String(item.plan || item.name || "").toLowerCase();
-    if (item.onHold || /on\s*hold/i.test(planStr)) return 75;
-    if (item.hasActiveSub === false || /\bfree\b/i.test(planStr)) return 80;
-    const hasAds = /\bads?\b|anuncios|werbung|anúncios|iklan|reklama/i.test(planStr);
-    if (/premium|4k|uhd|ultra|cao[\s-]*cấp|cao-x20c/i.test(planStr)) return 10;
-    if (/standard|est[aá]ndar|padr[aã]o|standar|tiêu[\s-]*chuẩn/i.test(planStr)) return hasAds ? 30 : 20;
-    if (/basic|b[aá]sic[oa]?|basis|essentiel|essencial|cơ[\s-]*bản/i.test(planStr)) return hasAds ? 45 : 40;
-    if (/mobile|m[oó]vil/i.test(planStr)) return 50;
+    const rawPlanStr = String(item.plan || item.name || "");
+    if (item.onHold || /on\s*hold/i.test(rawPlanStr)) return 75;
+    if (item.hasActiveSub === false) return 80;
+    const norm = normalizePlanLabelClient(rawPlanStr).toLowerCase();
+    if (norm === "free") return 80;
+    if (norm.startsWith("premium")) return 10;
+    if (norm === "standard") return 20;
+    if (norm === "standard ads") return 30;
+    if (norm === "basic") return 40;
+    if (norm === "basic ads") return 45;
+    if (norm.startsWith("mobile")) return 50;
+    if (norm.startsWith("extra member")) return 52;
     if (item.lastStatus === "alive") return 55;
     return 65;
   }
@@ -695,7 +724,7 @@
     if (item.lastStatus === "dead" || item.hasActiveSub === false) return false;
     if (filter === "premium") return rank === 10;
     if (filter === "standard") return rank === 20 || rank === 30;
-    if (filter === "basic") return rank === 40 || rank === 45 || rank === 50;
+    if (filter === "basic") return rank === 40 || rank === 45 || rank === 50 || rank === 52;
     return true;
   }
 
@@ -1136,7 +1165,7 @@
     setCheckPill("checking", "Verifying session health…");
 
     try {
-      const res = await probeCookieStatus(payload);
+      const res = await probeCookieStatus({ ...payload, deep: true });
       if (payload.cookieId) {
         applyLocalCookieStatus(payload.cookieId, res);
       }
@@ -1151,7 +1180,15 @@
       } else {
         const cleanPlan = normalizePlanLabelClient(res.plan);
         const region = resolveRegionName(res.country);
-        const parts = ["Verified Active", cleanPlan, region].filter(Boolean);
+        const screensLabel =
+          typeof res.maxStreams === "number" && res.maxStreams > 0
+            ? `${res.maxStreams} ${res.maxStreams === 1 ? "screen" : "screens"}`
+            : "";
+        const devicesLabel =
+          typeof res.listedDevices === "number" && res.listedDevices > 0
+            ? `${res.listedDevices} devices`
+            : "";
+        const parts = ["Verified Active", cleanPlan, screensLabel, region, devicesLabel].filter(Boolean);
         setCheckPill("alive", parts.join(" · "));
         showToast(parts.join(" · "));
       }
@@ -1196,8 +1233,14 @@
       }
     } catch (err) {
       if (payload.cookieId && err.status === 400) {
-        applyLocalCookieStatus(payload.cookieId, { status: "dead", hasActiveSub: false });
-        setCheckPill("dead", "Session Expired");
+        const isHold = /hold/i.test(String(err.message || ""));
+        if (isHold) {
+          applyLocalCookieStatus(payload.cookieId, { status: "alive", hasActiveSub: false, onHold: true });
+          setCheckPill("warn", "On Hold · Payment issue");
+        } else {
+          applyLocalCookieStatus(payload.cookieId, { status: "dead", hasActiveSub: false });
+          setCheckPill("dead", "Session Expired");
+        }
         renderStudio();
       }
       showToast(err.message);
