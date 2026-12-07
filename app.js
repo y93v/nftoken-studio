@@ -1165,14 +1165,14 @@
     setCheckPill("checking", "Verifying session health…");
 
     try {
-      const res = await probeCookieStatus({ ...payload, deep: true });
+      const res = await probeCookieStatus(payload);
       if (payload.cookieId) {
         applyLocalCookieStatus(payload.cookieId, res);
       }
       if (!res.alive) {
         setCheckPill("dead", "Expired Session");
         showToast("Session is expired");
-      } else if (res.hasActiveSub === false) {
+      } else if (res.hasActiveSub === false || res.onHold) {
         const cleanPlan = normalizePlanLabelClient(res.plan);
         const detail = res.onHold ? "Payment on Hold" : cleanPlan || "No Active Plan";
         setCheckPill("warn", `Inactive · ${detail}`);
@@ -1180,15 +1180,7 @@
       } else {
         const cleanPlan = normalizePlanLabelClient(res.plan);
         const region = resolveRegionName(res.country);
-        const screensLabel =
-          typeof res.maxStreams === "number" && res.maxStreams > 0
-            ? `${res.maxStreams} ${res.maxStreams === 1 ? "screen" : "screens"}`
-            : "";
-        const devicesLabel =
-          typeof res.listedDevices === "number" && res.listedDevices > 0
-            ? `${res.listedDevices} devices`
-            : "";
-        const parts = ["Verified Active", cleanPlan, screensLabel, region, devicesLabel].filter(Boolean);
+        const parts = ["Verified Active", cleanPlan, region].filter(Boolean);
         setCheckPill("alive", parts.join(" · "));
         showToast(parts.join(" · "));
       }
@@ -1575,7 +1567,9 @@
   }
 
   async function handlePruneInactive() {
-    const targets = state.vault.filter((c) => c.lastStatus === "dead" || c.hasActiveSub === false);
+    const targets = state.vault.filter(
+      (c) => c.lastStatus === "dead" || c.hasActiveSub === false || c.onHold || /on\s*hold/i.test(String(c.plan || ""))
+    );
     if (targets.length === 0) {
       showToast("No inactive profiles to clean");
       return;

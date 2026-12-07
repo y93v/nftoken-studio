@@ -423,17 +423,12 @@ function getPlanTierRank(item) {
   return 65;
 }
 
-function getMaxStreamsForPlan(plan, onHold = false, hasActiveSub = true) {
-  if (onHold || hasActiveSub === false) return 0;
-  const norm = normalizePlanLabel(plan).toLowerCase();
-  if (norm.startsWith("premium")) return 4;
-  if (norm.startsWith("standard")) return 2;
-  if (norm.startsWith("basic") || norm.startsWith("mobile") || norm.startsWith("extra member")) return 1;
-  return null;
+function isVaultItemHold(item) {
+  return Boolean(item?.onHold) || /on\s*hold/i.test(String(item?.plan || ""));
 }
 
-function isExtraMemberPlan(plan) {
-  return normalizePlanLabel(plan).toLowerCase().startsWith("extra member");
+function isVaultItemPrunable(item) {
+  return item?.lastStatus === "dead" || item?.hasActiveSub === false || isVaultItemHold(item);
 }
 
 function compareVaultItems(a, b) {
@@ -660,46 +655,9 @@ async function fetchAccountDetails(cookieHeader) {
       onHold,
       membershipStatus: membershipStatus || null,
       hasActiveSub,
-      extraMember: isExtraMemberPlan(finalPlan),
-      maxStreams: getMaxStreamsForPlan(finalPlan, onHold, hasActiveSub),
     };
   } catch {
     return { transient: true };
-  }
-}
-
-async function fetchRecentDevicesSummary(cookieHeader) {
-  try {
-    const res = await fetchWithTimeout(
-      "https://www.netflix.com/ManageAccountAccess",
-      {
-        method: "GET",
-        headers: {
-          Cookie: cookieHeader,
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-        redirect: "follow",
-      },
-      7000
-    );
-    if (!res.ok || String(res.url || "").toLowerCase().includes("/login")) {
-      return null;
-    }
-    const html = await res.text();
-    const deviceIds = new Set();
-    const esnRe = /"deviceType"\s*:\s*"([^"]+)"|"esn"\s*:\s*"([^"]{8,})"/g;
-    let m;
-    while ((m = esnRe.exec(html)) !== null) {
-      deviceIds.add(m[2] || `${m[1]}-${deviceIds.size}`);
-    }
-    const recentPlayHits = (html.match(/"lastUsedTime"|"lastPlayedTime"|"lastActivityTime"/g) || []).length;
-    return deviceIds.size > 0 || recentPlayHits > 0
-      ? { listedDevices: deviceIds.size || recentPlayHits }
-      : null;
-  } catch {
-    return null;
   }
 }
 
@@ -719,7 +677,7 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
         reason: "Expired or invalid session",
       };
     }
-    if (details && !details.transient && details.hasActiveSub === false) {
+    if (details && !details.transient && (details.hasActiveSub === false || details.onHold)) {
       return {
         alive: true,
         expires: null,
@@ -727,8 +685,6 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
         country: details.country ?? null,
         onHold: Boolean(details.onHold),
         hasActiveSub: false,
-        extraMember: Boolean(details.extraMember),
-        maxStreams: 0,
         reason: details.onHold ? "Subscription is On Hold (payment issue)" : "No active paid plan",
       };
     }
@@ -748,8 +704,6 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
         country: details.country ?? null,
         onHold: false,
         hasActiveSub: true,
-        extraMember: Boolean(details.extraMember),
-        maxStreams: details.maxStreams ?? getMaxStreamsForPlan(details.plan, false, true),
       };
     }
   }
@@ -813,8 +767,6 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
     country: details && !details.transient ? details.country ?? null : null,
     onHold: resolvedHold,
     hasActiveSub: resolvedActive,
-    extraMember: resolvedPlan ? isExtraMemberPlan(resolvedPlan) : false,
-    maxStreams: resolvedPlan ? getMaxStreamsForPlan(resolvedPlan, resolvedHold, resolvedActive) : null,
     result: {
       token,
       expires: tokenData.expires ?? null,
@@ -884,7 +836,7 @@ async function runBatchMaintenance(env, options = {}) {
   for (const curItem of items) {
     const hit = byId.get(curItem.id);
     if (!hit) {
-      if (autoPrune && !Array.isArray(ids) && (curItem.lastStatus === "dead" || curItem.hasActiveSub === false)) {
+      if (autoPrune && !Array.isArray(ids) && isVaultItemPrunable(curItem)) {
         if (curItem.lastStatus === "dead") removedDead += 1;
         else removedNoSub += 1;
         metadataChanged = true;
@@ -909,7 +861,7 @@ async function runBatchMaintenance(env, options = {}) {
 
     const status = probe.alive ? "alive" : "dead";
     const isDead = !probe.alive;
-    const isNoSub = probe.alive && probe.hasActiveSub === false;
+    const isNoSub = probe.alive && (probe.hasActiveSub === false || Boolean(probe.onHold));
 
     results.push({
       id: curItem.id,
@@ -1226,7 +1178,7 @@ export default {
 
       if (request.method === "POST" && path === "/api/cookies/prune") {
         const items = await readVault(env);
-        const kept = items.filter((item) => item.lastStatus !== "dead" && item.hasActiveSub !== false);
+        const kept = items.filter((item) => !isVaultItemPrunable(item));
         const removedCount = items.length - kept.length;
         if (removedCount > 0) {
           await writeVault(env, kept);
@@ -1328,13 +1280,6 @@ export default {
         }
 
         const probe = await probeNetflixCookie(cookies, true, true);
-        let deviceSummary = null;
-        if (body?.deep && probe.alive && probe.hasActiveSub !== false) {
-          const cookieHeader = COOKIE_KEYS.filter((k) => cookies[k])
-            .map((k) => `${k}=${cookies[k]}`)
-            .join("; ");
-          deviceSummary = await fetchRecentDevicesSummary(cookieHeader);
-        }
         const checkedAt = new Date().toISOString();
         const status = probe.alive ? "alive" : "dead";
         let updatedCookie = null;
@@ -1377,9 +1322,6 @@ export default {
           country: probe.country ?? null,
           hasActiveSub: probe.hasActiveSub ?? null,
           onHold: Boolean(probe.onHold),
-          extraMember: Boolean(probe.extraMember),
-          maxStreams: probe.maxStreams ?? null,
-          listedDevices: deviceSummary?.listedDevices ?? null,
           expires: probe.expires ?? null,
           reason: probe.reason ?? null,
           checkedAt,
