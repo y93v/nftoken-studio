@@ -417,8 +417,10 @@ function getPlanTierRank(item) {
   if (norm === "standard ads") return 30;
   if (norm === "basic") return 40;
   if (norm === "basic ads") return 45;
-  if (norm.startsWith("mobile")) return 50;
-  if (norm.startsWith("extra member")) return 52;
+  if (norm === "mobile") return 50;
+  if (norm === "mobile ads") return 51;
+  if (norm === "extra member") return 52;
+  if (norm === "extra member ads") return 54;
   if (item.lastStatus === "alive") return 55;
   return 65;
 }
@@ -440,6 +442,10 @@ function compareVaultItems(a, b) {
   const aliveA = a?.lastStatus === "alive" ? 0 : 1;
   const aliveB = b?.lastStatus === "alive" ? 0 : 1;
   if (aliveA !== aliveB) return aliveA - aliveB;
+  const keyA = a?.plan || a?.country ? `${normalizePlanLabel(a.plan || "")} · ${String(a.country || "").toUpperCase()}` : String(a?.name || "");
+  const keyB = b?.plan || b?.country ? `${normalizePlanLabel(b.plan || "")} · ${String(b.country || "").toUpperCase()}` : String(b?.name || "");
+  const keyDiff = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: "base" });
+  if (keyDiff !== 0) return keyDiff;
   return String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
     numeric: true,
     sensitivity: "base",
