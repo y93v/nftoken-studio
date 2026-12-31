@@ -1335,11 +1335,13 @@
           ? `https://netflix.com/unsupported?nftoken=${encTok}`
           : state.lastLinks.loginUrlPhone;
       const iphoneUrl =
-        state.lastLinks.loginUrlIphone ||
-        (encTok ? `https://www.netflix.com/browse?nftoken=${encTok}` : "");
+        encTok && (!state.lastLinks.loginUrlIphone || state.lastLinks.loginUrlIphone.includes("/browse"))
+          ? `https://www.netflix.com/account/profiles?nftoken=${encTok}`
+          : state.lastLinks.loginUrlIphone || "";
       const iphoneAppUrl =
-        state.lastLinks.loginUrlIphoneApp ||
-        (encTok ? `nflx://www.netflix.com/browse?nftoken=${encTok}` : "");
+        encTok && (!state.lastLinks.loginUrlIphoneApp || state.lastLinks.loginUrlIphoneApp.includes("/browse"))
+          ? `nflx://www.netflix.com/?nftoken=${encTok}`
+          : state.lastLinks.loginUrlIphoneApp || "";
       const tvUrl =
         encTok && (!state.lastLinks.loginUrlTv || state.lastLinks.loginUrlTv.startsWith("https://netflix.com/tv8"))
           ? `https://netflix.com/tv8?nftoken=${encTok}`
