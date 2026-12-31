@@ -147,9 +147,13 @@
     resultsCard: document.getElementById("results-card"),
     resultsExpiry: document.getElementById("results-expiry"),
     outPc: document.getElementById("out-pc"),
+    outIphone: document.getElementById("out-iphone"),
+    outIphoneApp: document.getElementById("out-iphone-app"),
     outPhone: document.getElementById("out-phone"),
     outTv: document.getElementById("out-tv"),
     openPc: document.getElementById("open-pc"),
+    openIphone: document.getElementById("open-iphone"),
+    openIphoneApp: document.getElementById("open-iphone-app"),
     openPhone: document.getElementById("open-phone"),
     openTv: document.getElementById("open-tv"),
 
@@ -558,31 +562,37 @@
   function stripCombiningMarksClient(str) {
     return String(str || "")
       .normalize("NFD")
-      .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "");
+      .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "")
+      .normalize("NFC");
   }
 
   const PLAN_ADS_RE =
     /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?\b|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|廣告|광고|реклам/i;
 
   const PLAN_EXTRA_MEMBER_RE =
-    /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|abonne[\s_-]*suppl\w*|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม|額外成員|额外成员/i;
+    /extra[\s_-]*member|anggota[\s_-]*ekstra|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|abonne[\s_-]*suppl\w*|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม|額外成員|额外成员|추가[\s_-]*회원/i;
 
   const PLAN_PREMIUM_RE =
-    /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум|高級|高级/i;
+    /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум|преміум|פרימיום|प्रीमियम|高級|高级/i;
 
   const PLAN_STANDARD_RE =
-    /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт|標準|标准/i;
+    /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт|標準|标准|סטנדרט/i;
 
   const PLAN_BASIC_RE =
-    /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов|基本/i;
+    /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|\basas\b|\bbase\b|osnovn\w*|בסיס\w*|베이직|ベーシック|базов|基本|αρχικ/i;
 
-  const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル|行動|手机|手機/i;
+  const PLAN_MOBILE_RE = /mobile|\bmobil\b|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル|行動|手机|手機/i;
 
   function normalizePlanLabelClient(rawPlan) {
     const clean = decodeEscapesClient(rawPlan).replace(/\s+/g, " ").trim();
     if (!clean) return "";
     const isHold = /on\s*hold/i.test(clean);
-    const low = stripCombiningMarksClient(clean).toLowerCase();
+    const low = stripCombiningMarksClient(clean)
+      .replace(
+        /([\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff65-\uff9f])\s+(?=[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff65-\uff9f])/g,
+        "$1"
+      )
+      .toLowerCase();
     const hasAds = PLAN_ADS_RE.test(low);
     let tier = clean;
     if (PLAN_EXTRA_MEMBER_RE.test(low)) {
@@ -692,6 +702,13 @@
           ? normalizePlanLabelClient(item.plan)
           : normalizePlanLabelClient(m[1]) || m[1].trim();
       return m[3] ? `${basePlan} #${m[3]}` : basePlan;
+    }
+    const mNoFlag = rawName.match(/^(.*?)\s+(\d+)$/);
+    if (mNoFlag) {
+      const normSeg = normalizePlanLabelClient(mNoFlag[1]);
+      if (normSeg && normSeg !== mNoFlag[1].trim()) {
+        return `${normSeg} #${mNoFlag[2]}`;
+      }
     }
     return rawName;
   }
@@ -1307,12 +1324,37 @@
     }
 
     if (state.lastLinks) {
-      els.outPc.value = state.lastLinks.loginUrl;
-      els.outPhone.value = state.lastLinks.loginUrlPhone;
-      els.outTv.value = state.lastLinks.loginUrlTv;
-      els.openPc.href = state.lastLinks.loginUrl;
-      els.openPhone.href = state.lastLinks.loginUrlPhone;
-      els.openTv.href = state.lastLinks.loginUrlTv;
+      const rawTok = String(state.lastLinks.token || "");
+      const encTok = rawTok ? encodeURIComponent(rawTok) : "";
+      const pcUrl =
+        encTok && (!state.lastLinks.loginUrl || state.lastLinks.loginUrl.startsWith("https://netflix.com/"))
+          ? `https://netflix.com/?nftoken=${encTok}`
+          : state.lastLinks.loginUrl;
+      const phoneUrl =
+        encTok && (!state.lastLinks.loginUrlPhone || state.lastLinks.loginUrlPhone.startsWith("https://netflix.com/unsupported"))
+          ? `https://netflix.com/unsupported?nftoken=${encTok}`
+          : state.lastLinks.loginUrlPhone;
+      const iphoneUrl =
+        state.lastLinks.loginUrlIphone ||
+        (encTok ? `https://www.netflix.com/browse?nftoken=${encTok}` : "");
+      const iphoneAppUrl =
+        state.lastLinks.loginUrlIphoneApp ||
+        (encTok ? `nflx://www.netflix.com/browse?nftoken=${encTok}` : "");
+      const tvUrl =
+        encTok && (!state.lastLinks.loginUrlTv || state.lastLinks.loginUrlTv.startsWith("https://netflix.com/tv8"))
+          ? `https://netflix.com/tv8?nftoken=${encTok}`
+          : state.lastLinks.loginUrlTv;
+
+      els.outPc.value = pcUrl;
+      if (els.outIphone) els.outIphone.value = iphoneUrl;
+      if (els.outIphoneApp) els.outIphoneApp.value = iphoneAppUrl;
+      els.outPhone.value = phoneUrl;
+      els.outTv.value = tvUrl;
+      els.openPc.href = pcUrl;
+      if (els.openIphone) els.openIphone.href = iphoneUrl;
+      if (els.openIphoneApp) els.openIphoneApp.href = iphoneAppUrl;
+      els.openPhone.href = phoneUrl;
+      els.openTv.href = tvUrl;
       els.resultsExpiry.textContent = formatExpiry(state.lastLinks.expires);
       els.resultsCard.hidden = false;
     } else {

@@ -360,31 +360,37 @@ function decodeJsonEscaped(raw) {
 function stripCombiningMarks(str) {
   return String(str || "")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "");
+    .replace(/[\u0300-\u036f\u064b-\u065f\u0670]/g, "")
+    .normalize("NFC");
 }
 
 const PLAN_ADS_RE =
   /\bads?\b|with[\s_-]*ads?|adverts?|anuncios|werbung|pub(?:licit[ey])?\b|reklam\w*|iklan|اعلانات|إعلانات|โฆษณา|quang[\s-]*cao|pubblicita|διαφημ|広告|廣告|광고|реклам/i;
 
 const PLAN_EXTRA_MEMBER_RE =
-  /extra[\s_-]*member|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|abonne[\s_-]*suppl\w*|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม|額外成員|额外成员/i;
+  /extra[\s_-]*member|anggota[\s_-]*ekstra|assinante[\s_-]*extra|miembro[\s_-]*extra|membre[\s_-]*suppl|abonne[\s_-]*suppl\w*|zusatzmitglied|عضو[\s_-]*(?:اضاف|إضاف)|สมาชิกเสริม|額外成員|额外成员|추가[\s_-]*회원/i;
 
 const PLAN_PREMIUM_RE =
-  /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум|高級|高级/i;
+  /\bpremium\b|4k|uhd|ultra|cao[\s-]*cap|المميز|مميز|พรีเมียม|πληρες|εξαιρετικ|\bozel\b|프리미엄|プレミアム|премиум|преміум|פרימיום|प्रीमियम|高級|高级/i;
 
 const PLAN_STANDARD_RE =
-  /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт|標準|标准/i;
+  /standaard|standard|standar\w*|estandar|padrao|tieu[\s-]*chuan|القياس|قياس|มาตรฐาน|τυπικ|스탠다드|スタンダード|стандарт|標準|标准|סטנדרט/i;
 
 const PLAN_BASIC_RE =
-  /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|베이직|ベーシック|базов|基本/i;
+  /basic\w*|basis|essentiel|essencial|co[\s-]*ban|الاساس|اساس|พื้นฐาน|βασικ|\bdasar\b|\bminim\b|\btemel\b|podstawow|\balap\b|zakladni|\basas\b|\bbase\b|osnovn\w*|בסיס\w*|베이직|ベーシック|базов|基本|αρχικ/i;
 
-const PLAN_MOBILE_RE = /mobile|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル|行動|手机|手機/i;
+const PLAN_MOBILE_RE = /mobile|\bmobil\b|movil|ponsel|\bsmart\b|جوال|موبايل|มือถือ|모바일|モバイル|行動|手机|手機/i;
 
 function normalizePlanLabel(rawPlan) {
   const clean = decodeJsonEscaped(String(rawPlan || "")).replace(/\s+/g, " ").trim();
   if (!clean) return "";
   const isHold = /on\s*hold/i.test(clean);
-  const low = stripCombiningMarks(clean).toLowerCase();
+  const low = stripCombiningMarks(clean)
+    .replace(
+      /([\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff65-\uff9f])\s+(?=[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff65-\uff9f])/g,
+      "$1"
+    )
+    .toLowerCase();
   const hasAds = PLAN_ADS_RE.test(low);
 
   let tier = clean;
@@ -517,7 +523,7 @@ async function sanitizeVaultItem(item) {
     keysCount: Object.keys(item.cookies || {}).length,
     lastStatus: item.lastStatus || null,
     checkedAt: item.checkedAt || null,
-    plan: item.plan || null,
+    plan: item.plan ? normalizePlanLabel(item.plan) : null,
     country: item.country || null,
     hasActiveSub: item.hasActiveSub ?? null,
     onHold: Boolean(item.onHold),
@@ -588,13 +594,24 @@ async function mapWithConcurrency(list, limit, workerFn) {
 }
 
 const HOLD_FLAG_RE =
-  /"(?:isOnHold|isPaymentOnHold|paymentHold|isAccountOnHold|hasPaymentHold|hasHold|isInGracePeriod|accountOnHold|onHold)"\s*:\s*true/i;
+  /"(?:isUserOnHold|isOnHold|isPaymentOnHold|paymentHold|isAccountOnHold|hasPaymentHold|hasHold|isInGracePeriod|accountOnHold|onHold|isPaused|isMemberPaused|membershipPaused|isBillingOnHold|isSuspended)"\s*:\s*(?:true|\{[^}]*"value"\s*:\s*true\b[^}]*\})/i;
+const NO_SERVICE_RE = /"hasService"\s*:\s*(?:false|\{[^}]*"value"\s*:\s*false\b[^}]*\})/i;
 const HOLD_STATUS_KEY_RE =
-  /"(?:holdStatus|billingHoldStatus|paymentHoldStatus)"\s*:\s*"(?!none|false|ok|no_hold|no)([^"]+)"/i;
+  /"(?:holdStatus|billingHoldStatus|paymentHoldStatus|serviceEndReason)"\s*:\s*"(?!none|false|ok|no_hold|no|unset|service_end_unset)([^"]+)"/i;
 const HOLD_TEXT_RE =
-  /(?:\b(?:your\s+account|your\s+membership|subscription|payment)\s+(?:is\s+)?on\s+hold\b|data-uia=["'][^"']*(?:on-hold|payment-hold|hold-alert|retry-payment)[^"']*["'])/i;
+  /(?:\b(?:your\s+account|your\s+membership|subscription|payment)\s+(?:is\s+)?(?:on\s+hold|paused)\b|please\s+add\s+your\s+payment\s+information\s+to\s+continue\s+streaming|data-uia=["'][^"']*(?:on-hold|payment-hold|hold-alert|retry-payment)[^"']*["'])/i;
 const HOLD_URL_RE = /\/(?:youraccountpayment|payment-hold|managepayment|simplemember\/hold)\b/i;
-const HOLD_MEMBERSHIP_STATUSES = new Set(["ON_HOLD", "PAYMENT_HOLD", "PAST_DUE", "HOLD", "SUSPENDED"]);
+const HOLD_MEMBERSHIP_STATUSES = new Set([
+  "ON_HOLD",
+  "PAYMENT_HOLD",
+  "PAST_DUE",
+  "HOLD",
+  "SUSPENDED",
+  "PAUSED",
+  "CANCELLED",
+  "CANCELED",
+  "INACTIVE",
+]);
 
 async function fetchAccountDetails(cookieHeader) {
   try {
@@ -616,7 +633,7 @@ async function fetchAccountDetails(cookieHeader) {
     if (res.status === 401 || finalUrl.includes("/login")) {
       return { dead: true };
     }
-    if (res.status === 429 || res.status === 403 || res.status >= 500) {
+    if (res.status === 429 || res.status === 403 || res.status === 408 || res.status >= 500) {
       return { transient: true };
     }
     if (!res.ok) {
@@ -639,19 +656,32 @@ async function fetchAccountDetails(cookieHeader) {
     const country = countryM ? countryM[1].trim().toUpperCase() : "";
     const membershipStatus = statusM ? statusM[1].trim().toUpperCase() : "";
 
+    const isCurrentMember = membershipStatus === "CURRENT_MEMBER";
     const holdFlag = HOLD_FLAG_RE.test(html) || HOLD_STATUS_KEY_RE.test(html) || HOLD_TEXT_RE.test(html);
+    const noService = isCurrentMember && NO_SERVICE_RE.test(html);
     const urlHold = HOLD_URL_RE.test(finalUrl);
-    const onHold = holdFlag || urlHold || HOLD_MEMBERSHIP_STATUSES.has(membershipStatus);
+    const onHold = holdFlag || noService || urlHold || HOLD_MEMBERSHIP_STATUSES.has(membershipStatus);
 
     if (!plan && !membershipStatus && !country && !onHold) {
       return null;
     }
 
-    const hasActiveSub =
+    // Leave hasActiveSub as null when YourAccount HTML omits membershipStatus or a
+    // recognized plan on CURRENT_MEMBER so partial responses never falsely delete.
+    let hasActiveSub = null;
+    if (
+      onHold ||
+      (membershipStatus && membershipStatus !== "CURRENT_MEMBER") ||
+      (plan && plan.toLowerCase() === "free")
+    ) {
+      hasActiveSub = false;
+    } else if (
       membershipStatus === "CURRENT_MEMBER" &&
-      !onHold &&
       Boolean(plan) &&
-      plan.toLowerCase() !== "free";
+      plan.toLowerCase() !== "free"
+    ) {
+      hasActiveSub = true;
+    }
 
     const finalPlan = onHold
       ? plan && !/on\s*hold/i.test(plan)
@@ -708,16 +738,25 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
         reason: "Account check throttled or timed out",
       };
     }
-    if (!verifyToken && details && !details.transient && details.hasActiveSub === true) {
+    if (!verifyToken && details && !details.transient) {
       return {
         alive: true,
         expires: null,
         plan: details.plan ?? null,
         country: details.country ?? null,
         onHold: false,
-        hasActiveSub: true,
+        hasActiveSub: details.hasActiveSub ?? null,
       };
     }
+  }
+
+  if (!verifyToken) {
+    return {
+      alive: false,
+      transient: true,
+      hasActiveSub: null,
+      reason: "Account details unavailable",
+    };
   }
 
   const url = new URL(NETFLIX_API_URL);
@@ -748,7 +787,11 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
   }
 
   if (!res.ok) {
-    const isTransient = res.status === 429 || res.status >= 500;
+    const isTransient =
+      res.status === 429 ||
+      res.status === 403 ||
+      res.status === 408 ||
+      res.status >= 500;
     return {
       alive: false,
       transient: isTransient,
@@ -772,6 +815,8 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
   const resolvedActive = details && !details.transient ? details.hasActiveSub : null;
   const resolvedHold = Boolean(details && !details.transient ? details.onHold : false);
 
+  const encToken = encodeURIComponent(token);
+
   return {
     alive: true,
     expires: tokenData.expires ?? null,
@@ -782,9 +827,11 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
     result: {
       token,
       expires: tokenData.expires ?? null,
-      loginUrl: `https://netflix.com/?nftoken=${token}`,
-      loginUrlPhone: `https://netflix.com/unsupported?nftoken=${token}`,
-      loginUrlTv: `https://netflix.com/tv8?nftoken=${token}`,
+      loginUrl: `https://netflix.com/?nftoken=${encToken}`,
+      loginUrlPhone: `https://netflix.com/unsupported?nftoken=${encToken}`,
+      loginUrlIphone: `https://www.netflix.com/browse?nftoken=${encToken}`,
+      loginUrlIphoneApp: `nflx://www.netflix.com/browse?nftoken=${encToken}`,
+      loginUrlTv: `https://netflix.com/tv8?nftoken=${encToken}`,
     },
   };
 }
@@ -1330,6 +1377,7 @@ export default {
           ok: true,
           alive: probe.alive,
           status,
+          transient: Boolean(probe.transient),
           plan: probe.plan ?? null,
           country: probe.country ?? null,
           hasActiveSub: probe.hasActiveSub ?? null,

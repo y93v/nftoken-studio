@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>NFToken — Session Vault</title>
-    <link rel="stylesheet" href="styles.css?v=27" />
+    <link rel="stylesheet" href="styles.css?v=28" />
   </head>
   <body>
     <!-- Original Sculpted Neutral Architectural Canvas -->
@@ -489,8 +489,42 @@
                               <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
                             </svg>
                             <div>
-                              <strong>Mobile Browser</strong>
-                              <span>iPhone &amp; Android</span>
+                              <strong>iPhone (App Link)</strong>
+                              <span>Tap Open &middot; Universal Link</span>
+                            </div>
+                          </div>
+                          <input id="out-iphone" class="sr-only-input" type="text" readonly aria-label="iPhone universal link" />
+                          <div class="handoff-actions">
+                            <button class="mini-pill-btn copy-btn" type="button" data-target="out-iphone">Copy</button>
+                            <a id="open-iphone" class="mini-pill-solid" href="#" target="_blank" rel="noopener noreferrer">Open &nearr;</a>
+                          </div>
+                        </div>
+
+                        <div class="handoff-row">
+                          <div class="handoff-meta">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="m9 10 3 3 3-3" />
+                            </svg>
+                            <div>
+                              <strong>iPhone App (Direct)</strong>
+                              <span>nflx:// &middot; Direct Scheme</span>
+                            </div>
+                          </div>
+                          <input id="out-iphone-app" class="sr-only-input" type="text" readonly aria-label="iPhone direct app scheme link" />
+                          <div class="handoff-actions">
+                            <button class="mini-pill-btn copy-btn" type="button" data-target="out-iphone-app">Copy</button>
+                            <a id="open-iphone-app" class="mini-pill-solid" href="#">Open &nearr;</a>
+                          </div>
+                        </div>
+
+                        <div class="handoff-row">
+                          <div class="handoff-meta">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
+                            </svg>
+                            <div>
+                              <strong>Android &amp; Mobile Web</strong>
+                              <span>Android App Link &middot; Web</span>
                             </div>
                           </div>
                           <input id="out-phone" class="sr-only-input" type="text" readonly aria-label="Mobile web sign-in link" />
@@ -711,7 +745,7 @@
       <span id="toast-text" class="lg-content"></span>
     </div>
 
-    <script src="liquid-glass.js?v=27"></script>
-    <script src="app.js?v=27"></script>
+    <script src="liquid-glass.js?v=28"></script>
+    <script src="app.js?v=28"></script>
   </body>
 </html>
