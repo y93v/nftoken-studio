@@ -148,12 +148,10 @@
     resultsExpiry: document.getElementById("results-expiry"),
     outPc: document.getElementById("out-pc"),
     outIphone: document.getElementById("out-iphone"),
-    outIphoneApp: document.getElementById("out-iphone-app"),
     outPhone: document.getElementById("out-phone"),
     outTv: document.getElementById("out-tv"),
     openPc: document.getElementById("open-pc"),
     openIphone: document.getElementById("open-iphone"),
-    openIphoneApp: document.getElementById("open-iphone-app"),
     openPhone: document.getElementById("open-phone"),
     openTv: document.getElementById("open-tv"),
 
@@ -1335,13 +1333,13 @@
           ? `https://netflix.com/unsupported?nftoken=${encTok}`
           : state.lastLinks.loginUrlPhone;
       const iphoneUrl =
-        encTok && (!state.lastLinks.loginUrlIphone || state.lastLinks.loginUrlIphone.includes("/browse"))
-          ? `https://www.netflix.com/account/profiles?nftoken=${encTok}`
-          : state.lastLinks.loginUrlIphone || "";
-      const iphoneAppUrl =
-        encTok && (!state.lastLinks.loginUrlIphoneApp || state.lastLinks.loginUrlIphoneApp.includes("/browse"))
-          ? `nflx://www.netflix.com/?nftoken=${encTok}`
-          : state.lastLinks.loginUrlIphoneApp || "";
+        encTok &&
+        (!state.lastLinks.loginUrlIphone ||
+          state.lastLinks.loginUrlIphone.includes("/browse") ||
+          state.lastLinks.loginUrlIphone.includes("/account/profiles") ||
+          state.lastLinks.loginUrlIphone.startsWith("https://netflix.com/"))
+          ? `https://netflix.com/?nftoken=${encTok}`
+          : state.lastLinks.loginUrlIphone || pcUrl;
       const tvUrl =
         encTok && (!state.lastLinks.loginUrlTv || state.lastLinks.loginUrlTv.startsWith("https://netflix.com/tv8"))
           ? `https://netflix.com/tv8?nftoken=${encTok}`
@@ -1349,12 +1347,10 @@
 
       els.outPc.value = pcUrl;
       if (els.outIphone) els.outIphone.value = iphoneUrl;
-      if (els.outIphoneApp) els.outIphoneApp.value = iphoneAppUrl;
       els.outPhone.value = phoneUrl;
       els.outTv.value = tvUrl;
       els.openPc.href = pcUrl;
       if (els.openIphone) els.openIphone.href = iphoneUrl;
-      if (els.openIphoneApp) els.openIphoneApp.href = iphoneAppUrl;
       els.openPhone.href = phoneUrl;
       els.openTv.href = tvUrl;
       els.resultsExpiry.textContent = formatExpiry(state.lastLinks.expires);

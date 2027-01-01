@@ -829,8 +829,7 @@ async function probeNetflixCookie(cookies, includeDetails = true, verifyToken = 
       expires: tokenData.expires ?? null,
       loginUrl: `https://netflix.com/?nftoken=${encToken}`,
       loginUrlPhone: `https://netflix.com/unsupported?nftoken=${encToken}`,
-      loginUrlIphone: `https://www.netflix.com/account/profiles?nftoken=${encToken}`,
-      loginUrlIphoneApp: `nflx://www.netflix.com/?nftoken=${encToken}`,
+      loginUrlIphone: `https://netflix.com/?nftoken=${encToken}`,
       loginUrlTv: `https://netflix.com/tv8?nftoken=${encToken}`,
     },
   };
